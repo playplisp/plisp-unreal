@@ -1,7 +1,9 @@
 #include "PlispSubsystem.h"
 
 #include "Engine/GameInstance.h"
+#include "Camera/CameraActor.h"
 #include "Engine/StaticMeshActor.h"
+#include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -399,4 +401,17 @@ void UPlispSubsystem::StartBench(int32 Count, const FString& ScriptPath)
 		C->RegisterComponent(); // the actor has begun play, so this runs the component's BeginPlay
 	}
 	UE_LOG(LogPlisp, Log, TEXT("bench: spawned %d cubes running %s"), Count, *ScriptPath);
+
+	// A fixed camera on the grid, with mouse look and movement off, so a recording stays framed.
+	const FVector Center(400.0 + 30.0 * Side, 0.0, 200.0);
+	const FVector CamPos = Center + FVector(-1400.0 - 40.0 * Side, 0.0, 900.0 + 20.0 * Side);
+	if (ACameraActor* Cam = World->SpawnActor<ACameraActor>(CamPos, (Center - CamPos).Rotation()))
+	{
+		if (APlayerController* PC = World->GetFirstPlayerController())
+		{
+			PC->SetViewTarget(Cam);
+			PC->SetIgnoreLookInput(true);
+			PC->SetIgnoreMoveInput(true);
+		}
+	}
 }
