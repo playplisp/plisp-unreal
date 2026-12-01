@@ -22,6 +22,16 @@ Questions from the plan (`docs/design/unreal-scripting.md` §12 in the p'lisp re
 - Hot reload (`reloaded!`), error isolation (a bad `tick` fails only its actors, and they wait for a reload) and
   nREPL eval into a script's namespace work.
 
+## Measured on an Apple M3 Pro (18 GB), same test, universal dylib
+
+| Case | 100 actors | 1,000 actors |
+|---|---|---|
+| `bench.plisp` tick, one crossing per frame | 3.4 ms/frame | 33 ms/frame |
+| Same, one crossing per actor | 3.6 ms/frame | 57 ms/frame |
+
+About 33 µs per actor per frame, linear. At 60 fps a frame has 16.7 ms, so about 500 scripted actors fit today.
+The library builds as a 6.3 MB universal dylib in about 37 s.
+
 ## Still to run with the engine (his Mac)
 
 1. The library loads in the editor and is staged into a packaged Development build.
