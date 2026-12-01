@@ -24,7 +24,7 @@ plugin is built. It works in C++ projects on macOS and Windows.
 (ns demo.orbiter
   (:require [plisp.unreal :as ue]))
 
-(def radius 200.0)
+(def radius 30.0)
 
 (defn begin-play [self state]
   (assoc state :origin (ue/location self) :t 0.0))

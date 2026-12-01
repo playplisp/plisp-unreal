@@ -3,7 +3,7 @@
 (ns demo.orbiter
   (:require [plisp.unreal :as ue]))
 
-(def radius 200.0)
+(def radius 30.0)
 (def speed 1.5)
 
 (defn begin-play [self state]
