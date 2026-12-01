@@ -377,7 +377,7 @@ static bool FromPlispProp(UPlispSubsystem* Sub, FProperty* Prop, void* Ptr, plis
 		if (N->IsFloatingPoint())
 		{
 			double X = 0;
-			if (ReadDouble(P, V, &X) != PLISP_OK) { Err = TEXT("a number"); return false; }
+			if (!ReadDouble(P, V, &X)) { Err = TEXT("a number"); return false; }
 			N->SetFloatingPointPropertyValue(Ptr, X);
 		}
 		else
@@ -407,7 +407,7 @@ static bool FromPlispProp(UPlispSubsystem* Sub, FProperty* Prop, void* Ptr, plis
 	{
 		double Xs[4] = {0, 0, 0, 1};
 		size_t N = 0;
-		const bool bNums = ReadDoubles(P, V, Xs, 4, &N) == PLISP_OK;
+		const bool bNums = ReadDoubles(P, V, Xs, 4, &N);
 		if (St->Struct == TBaseStructure<FVector>::Get() && bNums && N == 3)
 		{
 			*static_cast<FVector*>(Ptr) = FVector(Xs[0], Xs[1], Xs[2]);
@@ -469,7 +469,7 @@ PLISP_HOST(SetLocation)
 	double Xs[3];
 	size_t Got = 0;
 	if (!A) return PLISP_OK;
-	if (ReadDoubles(P, Args[1], Xs, 3, &Got) != PLISP_OK || Got != 3) return Fail(P, TEXT("set-location!: expected [x y z]"));
+	if (!ReadDoubles(P, Args[1], Xs, 3, &Got) || Got != 3) return Fail(P, TEXT("set-location!: expected [x y z]"));
 	A->SetActorLocation(FVector(Xs[0], Xs[1], Xs[2]));
 	return PLISP_OK;
 }
@@ -480,7 +480,7 @@ PLISP_HOST(AddOffset)
 	double Xs[3];
 	size_t Got = 0;
 	if (!A) return PLISP_OK;
-	if (ReadDoubles(P, Args[1], Xs, 3, &Got) != PLISP_OK || Got != 3) return Fail(P, TEXT("add-offset!: expected [x y z]"));
+	if (!ReadDoubles(P, Args[1], Xs, 3, &Got) || Got != 3) return Fail(P, TEXT("add-offset!: expected [x y z]"));
 	A->AddActorWorldOffset(FVector(Xs[0], Xs[1], Xs[2]));
 	return PLISP_OK;
 }
@@ -504,14 +504,14 @@ PLISP_HOST(Time)
 PLISP_HOST(Sin)
 {
 	double X = 0;
-	if (N < 1 || ReadDouble(P, Args[0], &X) != PLISP_OK) return Fail(P, TEXT("sin: expected a number"));
+	if (N < 1 || !ReadDouble(P, Args[0], &X)) return Fail(P, TEXT("sin: expected a number"));
 	return plisp_double(P, FMath::Sin(X), Out);
 }
 
 PLISP_HOST(Cos)
 {
 	double X = 0;
-	if (N < 1 || ReadDouble(P, Args[0], &X) != PLISP_OK) return Fail(P, TEXT("cos: expected a number"));
+	if (N < 1 || !ReadDouble(P, Args[0], &X)) return Fail(P, TEXT("cos: expected a number"));
 	return plisp_double(P, FMath::Cos(X), Out);
 }
 
@@ -531,7 +531,7 @@ PLISP_HOST(SpawnMesh)
 	UWorld* W = SUB->GetWorld();
 	double Xs[3] = {0, 0, 0};
 	size_t Got = 0;
-	if (N < 2 || !W || ReadDoubles(P, Args[1], Xs, 3, &Got) != PLISP_OK || Got != 3)
+	if (N < 2 || !W || !ReadDoubles(P, Args[1], Xs, 3, &Got) || Got != 3)
 		return Fail(P, TEXT("spawn-mesh: expected a mesh path and [x y z]"));
 	const FString Path = ToName(P, Args[0]);
 	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path);
@@ -580,7 +580,7 @@ PLISP_HOST(Component)
 static plisp_status Invoke(UPlispSubsystem* Sub, UObject* Target, UFunction* Func, const plisp_val* Args, size_t N, plisp_val* Out)
 {
 	plisp* P = Sub->Instance();
-	uint8* Buf = static_cast<uint8*>(FMemory_Alloca(FMath::Max(1, Func->ParmsSize)));
+	uint8* Buf = static_cast<uint8*>(FMemory_Alloca(FMath::Max(1, (int32)Func->ParmsSize)));
 	FMemory::Memzero(Buf, Func->ParmsSize);
 	FProperty* Ret = nullptr;
 	size_t Next = 0;
