@@ -1,0 +1,683 @@
+// Values across the boundary (unreal-scripting.md §8) and the host functions of plisp.unreal (§9).
+#include "PlispValues.h"
+
+#include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/Actor.h"
+#include "PlispSubsystem.h"
+#include "UObject/UObjectIterator.h"
+
+namespace Plisp
+{
+FString ToEdn(plisp* P, plisp_val V)
+{
+	TArray<ANSICHAR> Buf;
+	Buf.SetNumUninitialized(256);
+	size_t Len = 0;
+	if (plisp_print_edn(P, V, Buf.GetData(), Buf.Num(), &Len) != PLISP_OK)
+	{
+		return TEXT("#<unprintable>");
+	}
+	if (Len + 1 > static_cast<size_t>(Buf.Num()))
+	{
+		Buf.SetNumUninitialized(Len + 1);
+		plisp_print_edn(P, V, Buf.GetData(), Buf.Num(), &Len);
+	}
+	return FString(UTF8_TO_TCHAR(Buf.GetData()));
+}
+
+static FString ToText(plisp* P, plisp_val V)
+{
+	size_t Len = 0;
+	plisp_to_string(P, V, nullptr, 0, &Len);
+	TArray<ANSICHAR> Buf;
+	Buf.SetNumZeroed(Len + 1);
+	plisp_to_string(P, V, Buf.GetData(), Buf.Num(), &Len);
+	return FString(UTF8_TO_TCHAR(Buf.GetData()));
+}
+
+static FString ToName(plisp* P, plisp_val V)
+{
+	size_t Len = 0;
+	if (plisp_to_name(P, V, nullptr, 0, &Len) != PLISP_OK)
+	{
+		plisp_kind K = PLISP_K_NIL;
+		plisp_kind_of(P, V, &K);
+		return K == PLISP_K_STRING ? ToText(P, V) : FString();
+	}
+	TArray<ANSICHAR> Buf;
+	Buf.SetNumZeroed(Len + 1);
+	plisp_to_name(P, V, Buf.GetData(), Buf.Num(), &Len);
+	return FString(UTF8_TO_TCHAR(Buf.GetData()));
+}
+
+/**
+ * A number as a double. What a script types stays exact (CADR-0237: 2.5 is an exact decimal, 1/2 a ratio), and
+ * plisp_to_double refuses those (CADR-0243), so a literal like [0.0 0.0 999.0] would fail. Fall back to the
+ * value's EDN text for them. Found by the tracer's C test.
+ */
+static bool ReadDouble(plisp* P, plisp_val V, double* X)
+{
+	if (plisp_to_double(P, V, X) == PLISP_OK)
+	{
+		return true;
+	}
+	plisp_kind K = PLISP_K_NIL;
+	if (plisp_kind_of(P, V, &K) != PLISP_OK || K != PLISP_K_OTHER)
+	{
+		return false;
+	}
+	FString Edn = ToEdn(P, V);
+	Edn.RemoveFromEnd(TEXT("M"));
+	FString Num, Den;
+	if (Edn.Split(TEXT("/"), &Num, &Den))
+	{
+		if (!Num.IsNumeric() || !Den.IsNumeric()) return false;
+		*X = FCString::Atod(*Num) / FCString::Atod(*Den);
+		return true;
+	}
+	if (!Edn.IsNumeric()) return false;
+	*X = FCString::Atod(*Edn);
+	return true;
+}
+
+/** A vector of numbers into Xs, exact ones included (see ReadDouble). */
+static bool ReadDoubles(plisp* P, plisp_val V, double* Xs, size_t Cap, size_t* N)
+{
+	if (plisp_to_doubles(P, V, Xs, Cap, N) == PLISP_OK)
+	{
+		return true;
+	}
+	size_t Count = 0;
+	if (plisp_count(P, V, &Count) != PLISP_OK || Count > Cap)
+	{
+		return false;
+	}
+	for (size_t I = 0; I < Count; ++I)
+	{
+		plisp_val Item = PLISP_NIL;
+		if (plisp_nth(P, V, I, &Item) != PLISP_OK || !ReadDouble(P, Item, &Xs[I]))
+		{
+			return false;
+		}
+	}
+	*N = Count;
+	return true;
+}
+
+FString ToDisplay(plisp* P, plisp_val V)
+{
+	plisp_kind K = PLISP_K_NIL;
+	plisp_kind_of(P, V, &K);
+	return K == PLISP_K_STRING ? ToText(P, V) : ToEdn(P, V);
+}
+
+plisp_val Str(plisp* P, const FString& S)
+{
+	const FTCHARToUTF8 U(*S);
+	plisp_val V = PLISP_NIL;
+	plisp_string(P, U.Get(), U.Length(), &V);
+	return V;
+}
+
+plisp_val Kw(plisp* P, const char* Name)
+{
+	plisp_val V = PLISP_NIL;
+	plisp_keyword(P, Name, FCStringAnsi::Strlen(Name), &V);
+	return V;
+}
+
+plisp_val Doubles(plisp* P, const double* Xs, size_t N)
+{
+	plisp_val V = PLISP_NIL;
+	plisp_doubles(P, Xs, N, &V);
+	return V;
+}
+
+plisp_val ObjectRef(UPlispSubsystem* Sub, UObject* Object)
+{
+	if (!Object)
+	{
+		return PLISP_NIL;
+	}
+	plisp* P = Sub->Instance();
+	plisp_val Kv[2] = {Kw(P, "ue/id"), PLISP_NIL};
+	plisp_int(P, Sub->IdOf(Object), &Kv[1]);
+	plisp_val V = PLISP_NIL;
+	plisp_map(P, Kv, 1, &V);
+	return V;
+}
+
+UObject* ToObject(UPlispSubsystem* Sub, plisp_val V)
+{
+	plisp* P = Sub->Instance();
+	plisp_kind K = PLISP_K_NIL;
+	if (plisp_kind_of(P, V, &K) != PLISP_OK || K != PLISP_K_MAP)
+	{
+		return nullptr;
+	}
+	plisp_val Id = PLISP_NIL;
+	int64 N = 0;
+	if (plisp_get(P, V, Kw(P, "ue/id"), &Id) != PLISP_OK || plisp_to_int(P, Id, &N) != PLISP_OK)
+	{
+		return nullptr;
+	}
+	return Sub->ObjectOf(N);
+}
+
+AActor* ToActor(UPlispSubsystem* Sub, plisp_val V)
+{
+	UObject* O = ToObject(Sub, V);
+	if (AActor* A = Cast<AActor>(O))
+	{
+		return A;
+	}
+	if (UActorComponent* C = Cast<UActorComponent>(O))
+	{
+		return C->GetOwner();
+	}
+	return nullptr;
+}
+
+// ---- Names -------------------------------------------------------------------------------------------
+
+/** "set-actor-scale3d", "K2_SetActorScale3D" and "SetActorScale3D" all become "setactorscale3d". */
+static FString Norm(FString S)
+{
+	S.RemoveFromStart(TEXT("K2_"));
+	S.ReplaceInline(TEXT("-"), TEXT(""));
+	S.ReplaceInline(TEXT("_"), TEXT(""));
+	S.ReplaceInline(TEXT("!"), TEXT(""));
+	S.ReplaceInline(TEXT("?"), TEXT(""));
+	return S.ToLower();
+}
+
+static FString Kebab(const FString& S)
+{
+	FString Out;
+	for (int32 I = 0; I < S.Len(); ++I)
+	{
+		const TCHAR C = S[I];
+		const bool bUpper = FChar::IsUpper(C);
+		if (I > 0 && bUpper)
+		{
+			const TCHAR Prev = S[I - 1];
+			const bool bNextLower = I + 1 < S.Len() && FChar::IsLower(S[I + 1]);
+			if (FChar::IsLower(Prev) || (FChar::IsUpper(Prev) && bNextLower))
+			{
+				Out.AppendChar(TEXT('-'));
+			}
+		}
+		Out.AppendChar(C == TEXT('_') ? TEXT('-') : FChar::ToLower(C));
+	}
+	return Out;
+}
+
+static UFunction* FindFunctionNamed(UClass* Class, const FString& Name)
+{
+	static TMap<TPair<TWeakObjectPtr<UClass>, FString>, TWeakObjectPtr<UFunction>> Cache;
+	const FString Want = Norm(Name);
+	const TPair<TWeakObjectPtr<UClass>, FString> Key(Class, Want);
+	if (const TWeakObjectPtr<UFunction>* Hit = Cache.Find(Key); Hit && Hit->IsValid())
+	{
+		return Hit->Get();
+	}
+	for (TFieldIterator<UFunction> It(Class, EFieldIteratorFlags::IncludeSuper); It; ++It)
+	{
+		if (Norm(It->GetName()) == Want)
+		{
+			Cache.Add(Key, *It);
+			return *It;
+		}
+	}
+	return nullptr;
+}
+
+static FProperty* FindPropertyNamed(UStruct* Struct, const FString& Name)
+{
+	const FString Want = Norm(Name);
+	for (TFieldIterator<FProperty> It(Struct, EFieldIteratorFlags::IncludeSuper); It; ++It)
+	{
+		if (Norm(It->GetName()) == Want || Norm(It->GetAuthoredName()) == Want)
+		{
+			return *It;
+		}
+	}
+	return nullptr;
+}
+
+static UClass* FindClassNamed(const FString& Name)
+{
+	if (UClass* C = FindFirstObject<UClass>(*Name, EFindFirstObjectOptions::NativeFirst, ELogVerbosity::NoLogging))
+	{
+		return C;
+	}
+	return LoadObject<UClass>(nullptr, *Name); // a Blueprint class path, "/Game/BP_Rock.BP_Rock_C"
+}
+
+// ---- Values through reflection ------------------------------------------------------------------------
+
+static bool ToPlispProp(UPlispSubsystem* Sub, FProperty* Prop, const void* Ptr, plisp_val* Out);
+
+static bool StructToPlisp(UPlispSubsystem* Sub, UScriptStruct* S, const void* Ptr, plisp_val* Out)
+{
+	plisp* P = Sub->Instance();
+	if (S == TBaseStructure<FVector>::Get())
+	{
+		const FVector& V = *static_cast<const FVector*>(Ptr);
+		const double Xs[3] = {V.X, V.Y, V.Z};
+		return plisp_doubles(P, Xs, 3, Out) == PLISP_OK;
+	}
+	if (S == TBaseStructure<FVector2D>::Get())
+	{
+		const FVector2D& V = *static_cast<const FVector2D*>(Ptr);
+		const double Xs[2] = {V.X, V.Y};
+		return plisp_doubles(P, Xs, 2, Out) == PLISP_OK;
+	}
+	if (S == TBaseStructure<FLinearColor>::Get())
+	{
+		const FLinearColor& C = *static_cast<const FLinearColor*>(Ptr);
+		const double Xs[4] = {C.R, C.G, C.B, C.A};
+		return plisp_doubles(P, Xs, 4, Out) == PLISP_OK;
+	}
+	// Any other struct (FRotator, FTransform, FHitResult): a map of its fields, kebab-case.
+	TArray<plisp_val> Kv;
+	for (TFieldIterator<FProperty> It(S); It; ++It)
+	{
+		plisp_val K = Kw(P, TCHAR_TO_UTF8(*Kebab(It->GetAuthoredName())));
+		plisp_val V = PLISP_NIL;
+		if (!ToPlispProp(Sub, *It, It->ContainerPtrToValuePtr<void>(Ptr), &V))
+		{
+			V = PLISP_NIL;
+		}
+		Kv.Add(K);
+		Kv.Add(V);
+	}
+	return plisp_map(P, Kv.GetData(), Kv.Num() / 2, Out) == PLISP_OK;
+}
+
+static bool ToPlispProp(UPlispSubsystem* Sub, FProperty* Prop, const void* Ptr, plisp_val* Out)
+{
+	plisp* P = Sub->Instance();
+	if (FBoolProperty* B = CastField<FBoolProperty>(Prop))
+	{
+		return plisp_bool(P, B->GetPropertyValue(Ptr), Out) == PLISP_OK;
+	}
+	if (FEnumProperty* E = CastField<FEnumProperty>(Prop))
+	{
+		return plisp_int(P, E->GetUnderlyingProperty()->GetSignedIntPropertyValue(Ptr), Out) == PLISP_OK;
+	}
+	if (FNumericProperty* N = CastField<FNumericProperty>(Prop))
+	{
+		return N->IsFloatingPoint() ? plisp_double(P, N->GetFloatingPointPropertyValue(Ptr), Out) == PLISP_OK
+			: plisp_int(P, N->GetSignedIntPropertyValue(Ptr), Out) == PLISP_OK;
+	}
+	if (FStrProperty* S = CastField<FStrProperty>(Prop))
+	{
+		*Out = Str(P, S->GetPropertyValue(Ptr));
+		return true;
+	}
+	if (FNameProperty* Nm = CastField<FNameProperty>(Prop))
+	{
+		*Out = Str(P, Nm->GetPropertyValue(Ptr).ToString());
+		return true;
+	}
+	if (FTextProperty* T = CastField<FTextProperty>(Prop))
+	{
+		*Out = Str(P, T->GetPropertyValue(Ptr).ToString());
+		return true;
+	}
+	if (FObjectPropertyBase* O = CastField<FObjectPropertyBase>(Prop))
+	{
+		*Out = ObjectRef(Sub, O->GetObjectPropertyValue(Ptr));
+		return true;
+	}
+	if (FStructProperty* St = CastField<FStructProperty>(Prop))
+	{
+		return StructToPlisp(Sub, St->Struct, Ptr, Out);
+	}
+	if (FArrayProperty* A = CastField<FArrayProperty>(Prop))
+	{
+		FScriptArrayHelper H(A, Ptr);
+		TArray<plisp_val> Items;
+		for (int32 I = 0; I < H.Num(); ++I)
+		{
+			plisp_val V = PLISP_NIL;
+			ToPlispProp(Sub, A->Inner, H.GetRawPtr(I), &V);
+			Items.Add(V);
+		}
+		return plisp_vector(P, Items.GetData(), Items.Num(), Out) == PLISP_OK;
+	}
+	return false;
+}
+
+static bool FromPlispProp(UPlispSubsystem* Sub, FProperty* Prop, void* Ptr, plisp_val V, FString& Err)
+{
+	plisp* P = Sub->Instance();
+	if (FBoolProperty* B = CastField<FBoolProperty>(Prop))
+	{
+		bool X = false;
+		if (plisp_to_bool(P, V, &X) != PLISP_OK) { Err = TEXT("a boolean"); return false; }
+		B->SetPropertyValue(Ptr, X);
+		return true;
+	}
+	if (FEnumProperty* E = CastField<FEnumProperty>(Prop))
+	{
+		int64 X = 0;
+		if (plisp_to_int(P, V, &X) != PLISP_OK) { Err = TEXT("an integer (enum value)"); return false; }
+		E->GetUnderlyingProperty()->SetIntPropertyValue(Ptr, X);
+		return true;
+	}
+	if (FNumericProperty* N = CastField<FNumericProperty>(Prop))
+	{
+		if (N->IsFloatingPoint())
+		{
+			double X = 0;
+			if (ReadDouble(P, V, &X) != PLISP_OK) { Err = TEXT("a number"); return false; }
+			N->SetFloatingPointPropertyValue(Ptr, X);
+		}
+		else
+		{
+			int64 X = 0;
+			if (plisp_to_int(P, V, &X) != PLISP_OK) { Err = TEXT("an integer"); return false; }
+			N->SetIntPropertyValue(Ptr, X);
+		}
+		return true;
+	}
+	if (CastField<FStrProperty>(Prop) || CastField<FNameProperty>(Prop) || CastField<FTextProperty>(Prop))
+	{
+		const FString S = ToName(P, V);
+		if (FStrProperty* Sp = CastField<FStrProperty>(Prop)) Sp->SetPropertyValue(Ptr, S);
+		else if (FNameProperty* Np = CastField<FNameProperty>(Prop)) Np->SetPropertyValue(Ptr, FName(*S));
+		else CastField<FTextProperty>(Prop)->SetPropertyValue(Ptr, FText::FromString(S));
+		return true;
+	}
+	if (FObjectPropertyBase* O = CastField<FObjectPropertyBase>(Prop))
+	{
+		UObject* Obj = ToObject(Sub, V);
+		if (Obj && !Obj->IsA(O->PropertyClass)) { Err = FString::Printf(TEXT("a %s"), *O->PropertyClass->GetName()); return false; }
+		O->SetObjectPropertyValue(Ptr, Obj);
+		return true;
+	}
+	if (FStructProperty* St = CastField<FStructProperty>(Prop))
+	{
+		double Xs[4] = {0, 0, 0, 1};
+		size_t N = 0;
+		const bool bNums = ReadDoubles(P, V, Xs, 4, &N) == PLISP_OK;
+		if (St->Struct == TBaseStructure<FVector>::Get() && bNums && N == 3)
+		{
+			*static_cast<FVector*>(Ptr) = FVector(Xs[0], Xs[1], Xs[2]);
+			return true;
+		}
+		if (St->Struct == TBaseStructure<FVector2D>::Get() && bNums && N == 2)
+		{
+			*static_cast<FVector2D*>(Ptr) = FVector2D(Xs[0], Xs[1]);
+			return true;
+		}
+		if (St->Struct == TBaseStructure<FLinearColor>::Get() && bNums && (N == 3 || N == 4))
+		{
+			*static_cast<FLinearColor*>(Ptr) = FLinearColor(Xs[0], Xs[1], Xs[2], N == 4 ? Xs[3] : 1.0);
+			return true;
+		}
+		// Any other struct from a map of its fields; missing fields keep their value.
+		plisp_kind K = PLISP_K_NIL;
+		plisp_kind_of(P, V, &K);
+		if (K != PLISP_K_MAP) { Err = FString::Printf(TEXT("a map for %s"), *St->Struct->GetName()); return false; }
+		for (TFieldIterator<FProperty> It(St->Struct); It; ++It)
+		{
+			plisp_val Field = PLISP_NIL;
+			plisp_get(P, V, Kw(P, TCHAR_TO_UTF8(*Kebab(It->GetAuthoredName()))), &Field);
+			if (Field != PLISP_NIL && !FromPlispProp(Sub, *It, It->ContainerPtrToValuePtr<void>(Ptr), Field, Err))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	Err = FString::Printf(TEXT("a type p'lisp cannot pass yet (%s)"), *Prop->GetCPPType());
+	return false;
+}
+
+// ---- Host functions ------------------------------------------------------------------------------------
+
+static plisp_status Fail(plisp* P, const FString& Msg)
+{
+	const FTCHARToUTF8 U(*Msg);
+	plisp_set_error(P, U.Get(), U.Length());
+	return PLISP_ERROR;
+}
+
+#define PLISP_HOST(Name) static plisp_status Name(plisp* P, const plisp_val* Args, size_t N, plisp_val* Out, void* Ud)
+#define SUB static_cast<UPlispSubsystem*>(Ud)
+
+PLISP_HOST(Location)
+{
+	AActor* A = N >= 1 ? ToActor(SUB, Args[0]) : nullptr;
+	if (!A) return PLISP_OK; // nil for a destroyed actor
+	const FVector V = A->GetActorLocation();
+	const double Xs[3] = {V.X, V.Y, V.Z};
+	return plisp_doubles(P, Xs, 3, Out);
+}
+
+PLISP_HOST(SetLocation)
+{
+	AActor* A = N >= 2 ? ToActor(SUB, Args[0]) : nullptr;
+	double Xs[3];
+	size_t Got = 0;
+	if (!A) return PLISP_OK;
+	if (ReadDoubles(P, Args[1], Xs, 3, &Got) != PLISP_OK || Got != 3) return Fail(P, TEXT("set-location!: expected [x y z]"));
+	A->SetActorLocation(FVector(Xs[0], Xs[1], Xs[2]));
+	return PLISP_OK;
+}
+
+PLISP_HOST(AddOffset)
+{
+	AActor* A = N >= 2 ? ToActor(SUB, Args[0]) : nullptr;
+	double Xs[3];
+	size_t Got = 0;
+	if (!A) return PLISP_OK;
+	if (ReadDoubles(P, Args[1], Xs, 3, &Got) != PLISP_OK || Got != 3) return Fail(P, TEXT("add-offset!: expected [x y z]"));
+	A->AddActorWorldOffset(FVector(Xs[0], Xs[1], Xs[2]));
+	return PLISP_OK;
+}
+
+PLISP_HOST(Rotation)
+{
+	AActor* A = N >= 1 ? ToActor(SUB, Args[0]) : nullptr;
+	if (!A) return PLISP_OK;
+	const FRotator R = A->GetActorRotation();
+	return StructToPlisp(SUB, TBaseStructure<FRotator>::Get(), &R, Out) ? PLISP_OK : PLISP_ERROR;
+}
+
+PLISP_HOST(Dt) { return plisp_double(P, SUB->LastDeltaSeconds, Out); }
+
+PLISP_HOST(Time)
+{
+	const UWorld* W = SUB->GetWorld();
+	return plisp_double(P, W ? W->GetTimeSeconds() : 0.0, Out);
+}
+
+PLISP_HOST(Sin)
+{
+	double X = 0;
+	if (N < 1 || ReadDouble(P, Args[0], &X) != PLISP_OK) return Fail(P, TEXT("sin: expected a number"));
+	return plisp_double(P, FMath::Sin(X), Out);
+}
+
+PLISP_HOST(Cos)
+{
+	double X = 0;
+	if (N < 1 || ReadDouble(P, Args[0], &X) != PLISP_OK) return Fail(P, TEXT("cos: expected a number"));
+	return plisp_double(P, FMath::Cos(X), Out);
+}
+
+PLISP_HOST(Log)
+{
+	FString Line;
+	for (size_t I = 0; I < N; ++I)
+	{
+		Line += (I ? TEXT(" ") : TEXT("")) + ToDisplay(P, Args[I]);
+	}
+	UE_LOG(LogPlisp, Log, TEXT("%s"), *Line);
+	return PLISP_OK;
+}
+
+PLISP_HOST(SpawnMesh)
+{
+	UWorld* W = SUB->GetWorld();
+	double Xs[3] = {0, 0, 0};
+	size_t Got = 0;
+	if (N < 2 || !W || ReadDoubles(P, Args[1], Xs, 3, &Got) != PLISP_OK || Got != 3)
+		return Fail(P, TEXT("spawn-mesh: expected a mesh path and [x y z]"));
+	const FString Path = ToName(P, Args[0]);
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path);
+	if (!Mesh) return Fail(P, FString::Printf(TEXT("spawn-mesh: no static mesh at %s"), *Path));
+	AStaticMeshActor* A = W->SpawnActor<AStaticMeshActor>(FVector(Xs[0], Xs[1], Xs[2]), FRotator::ZeroRotator);
+	if (!A) return PLISP_OK;
+	A->SetMobility(EComponentMobility::Movable);
+	A->GetStaticMeshComponent()->SetStaticMesh(Mesh);
+	if (N >= 3)
+	{
+		plisp_val Phys = PLISP_NIL;
+		bool bPhys = false;
+		plisp_get(P, Args[2], Kw(P, "physics"), &Phys);
+		plisp_to_bool(P, Phys, &bPhys);
+		A->GetStaticMeshComponent()->SetSimulatePhysics(bPhys);
+	}
+	*Out = ObjectRef(SUB, A);
+	return PLISP_OK;
+}
+
+PLISP_HOST(Destroy)
+{
+	if (AActor* A = N >= 1 ? Cast<AActor>(ToObject(SUB, Args[0])) : nullptr) A->Destroy();
+	return PLISP_OK;
+}
+
+PLISP_HOST(FindAll)
+{
+	UWorld* W = SUB->GetWorld();
+	UClass* C = N >= 1 ? FindClassNamed(ToName(P, Args[0])) : nullptr;
+	if (!W || !C || !C->IsChildOf(AActor::StaticClass())) return Fail(P, TEXT("find-all: expected an actor class name"));
+	TArray<plisp_val> Items;
+	for (TActorIterator<AActor> It(W, C); It; ++It) Items.Add(ObjectRef(SUB, *It));
+	return plisp_vector(P, Items.GetData(), Items.Num(), Out);
+}
+
+PLISP_HOST(Component)
+{
+	AActor* A = N >= 2 ? ToActor(SUB, Args[0]) : nullptr;
+	UClass* C = N >= 2 ? FindClassNamed(ToName(P, Args[1])) : nullptr;
+	if (!A || !C) return PLISP_OK;
+	*Out = ObjectRef(SUB, A->FindComponentByClass(C));
+	return PLISP_OK;
+}
+
+static plisp_status Invoke(UPlispSubsystem* Sub, UObject* Target, UFunction* Func, const plisp_val* Args, size_t N, plisp_val* Out)
+{
+	plisp* P = Sub->Instance();
+	uint8* Buf = static_cast<uint8*>(FMemory_Alloca(FMath::Max(1, Func->ParmsSize)));
+	FMemory::Memzero(Buf, Func->ParmsSize);
+	FProperty* Ret = nullptr;
+	size_t Next = 0;
+	FString Err;
+	bool bOk = true;
+	for (TFieldIterator<FProperty> It(Func); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+	{
+		It->InitializeValue_InContainer(Buf);
+		if (It->HasAnyPropertyFlags(CPF_ReturnParm)) { Ret = *It; continue; }
+		if (It->GetFName() == TEXT("WorldContextObject"))
+		{
+			CastField<FObjectPropertyBase>(*It)->SetObjectPropertyValue(It->ContainerPtrToValuePtr<void>(Buf), Sub->GetWorld());
+			continue;
+		}
+		if (It->HasAnyPropertyFlags(CPF_OutParm) && !It->HasAnyPropertyFlags(CPF_ReferenceParm)) continue; // out-only
+		if (bOk && Next < N && !FromPlispProp(Sub, *It, It->ContainerPtrToValuePtr<void>(Buf), Args[Next], Err))
+		{
+			Err = FString::Printf(TEXT("%s: argument %s should be %s"), *Func->GetName(), *It->GetName(), *Err);
+			bOk = false;
+		}
+		++Next;
+	}
+	if (bOk && Next < N)
+	{
+		Err = FString::Printf(TEXT("%s takes %d arguments, got %d"), *Func->GetName(), static_cast<int32>(Next), static_cast<int32>(N));
+		bOk = false;
+	}
+	if (bOk)
+	{
+		Target->ProcessEvent(Func, Buf);
+		if (Ret) ToPlispProp(Sub, Ret, Ret->ContainerPtrToValuePtr<void>(Buf), Out);
+	}
+	for (TFieldIterator<FProperty> It(Func); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+	{
+		It->DestroyValue_InContainer(Buf);
+	}
+	return bOk ? PLISP_OK : Fail(P, Err);
+}
+
+PLISP_HOST(Call)
+{
+	UObject* O = N >= 2 ? ToObject(SUB, Args[0]) : nullptr;
+	if (!O) return PLISP_OK; // a call on a destroyed object does nothing
+	const FString Name = ToName(P, Args[1]);
+	UFunction* F = FindFunctionNamed(O->GetClass(), Name);
+	if (!F) return Fail(P, FString::Printf(TEXT("call: %s has no function %s"), *O->GetClass()->GetName(), *Name));
+	return Invoke(SUB, O, F, Args + 2, N - 2, Out);
+}
+
+PLISP_HOST(CallStatic)
+{
+	UClass* C = N >= 2 ? FindClassNamed(ToName(P, Args[0])) : nullptr;
+	if (!C) return Fail(P, TEXT("call-static: no such class"));
+	const FString Name = ToName(P, Args[1]);
+	UFunction* F = FindFunctionNamed(C, Name);
+	if (!F) return Fail(P, FString::Printf(TEXT("call-static: %s has no function %s"), *C->GetName(), *Name));
+	return Invoke(SUB, C->GetDefaultObject(), F, Args + 2, N - 2, Out);
+}
+
+PLISP_HOST(Get)
+{
+	UObject* O = N >= 2 ? ToObject(SUB, Args[0]) : nullptr;
+	if (!O) return PLISP_OK;
+	FProperty* Prop = FindPropertyNamed(O->GetClass(), ToName(P, Args[1]));
+	if (!Prop) return Fail(P, FString::Printf(TEXT("get: %s has no property %s"), *O->GetClass()->GetName(), *ToName(P, Args[1])));
+	return ToPlispProp(SUB, Prop, Prop->ContainerPtrToValuePtr<void>(O), Out) ? PLISP_OK : Fail(P, TEXT("get: this property type does not cross yet"));
+}
+
+PLISP_HOST(Set)
+{
+	UObject* O = N >= 3 ? ToObject(SUB, Args[0]) : nullptr;
+	if (!O) return PLISP_OK;
+	FProperty* Prop = FindPropertyNamed(O->GetClass(), ToName(P, Args[1]));
+	if (!Prop) return Fail(P, FString::Printf(TEXT("set!: %s has no property %s"), *O->GetClass()->GetName(), *ToName(P, Args[1])));
+	FString Err;
+	return FromPlispProp(SUB, Prop, Prop->ContainerPtrToValuePtr<void>(O), Args[2], Err) ? PLISP_OK
+		: Fail(P, FString::Printf(TEXT("set!: %s should be %s"), *Prop->GetName(), *Err));
+}
+
+#undef SUB
+#undef PLISP_HOST
+
+void RegisterHostFunctions(plisp* P, UPlispSubsystem* Sub)
+{
+	struct FEntry { const char* Name; plisp_fn Fn; };
+	const FEntry Entries[] = {
+		{"location", Location}, {"set-location!", SetLocation}, {"add-offset!", AddOffset}, {"rotation", Rotation},
+		{"dt", Dt}, {"time", Time}, {"sin", Sin}, {"cos", Cos}, {"log", Log},
+		{"spawn-mesh", SpawnMesh}, {"destroy", Destroy}, {"find-all", FindAll}, {"component", Component},
+		{"call", Call}, {"call-static", CallStatic}, {"get", Get}, {"set!", Set},
+	};
+	for (const FEntry& E : Entries)
+	{
+		if (plisp_register(P, "plisp.unreal", E.Name, E.Fn, Sub) != PLISP_OK)
+		{
+			UE_LOG(LogPlisp, Error, TEXT("register plisp.unreal/%s: %s"), UTF8_TO_TCHAR(E.Name), UTF8_TO_TCHAR(plisp_error(P)));
+		}
+	}
+}
+} // namespace Plisp

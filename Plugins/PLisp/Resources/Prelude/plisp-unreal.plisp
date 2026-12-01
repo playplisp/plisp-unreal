@@ -1,0 +1,99 @@
+;; The p'lisp half of p'lisp for Unreal. The C++ side registers the host functions of plisp.unreal (location,
+;; set-location!, call, get, set!, spawn-mesh, ...) before this file loads, then loads it once per instance.
+
+(ns plisp.unreal)
+
+(defn v3 [x y z] [x y z])
+(defn v+ [a b] (mapv + a b))
+(defn v- [a b] (mapv - a b))
+(defn v* [a k] (if (number? k) (mapv #(* % k) a) (mapv * a k)))
+(defn dot [a b] (reduce + (map * a b)))
+(defn len [a] (sqrt (dot a a)))
+(defn norm [a] (let [l (len a)] (if (zero? l) a (v* a (/ 1 l)))))
+(defn clamp [x lo hi] (max lo (min hi x)))
+
+;; The runtime: every live UPlispComponent, its namespace and its state. One call to `step` runs `tick` for
+;; every actor, so a frame crosses from C++ into p'lisp once, not once per actor (unreal-scripting.md §7 in the
+;; p'lisp repo). The same shape as plisp.unity.rt.
+(ns plisp.unreal.rt)
+
+(def objects (atom {}))   ; id -> {:ns "game.orbiter" :self {:ue/id n} :state {...}}
+(def failed (atom #{}))   ; ids whose script raised an error; they wait for their file to reload
+(def vars (atom {}))      ; [ns fname] -> var, or :none
+
+(defn lookup [ns f]
+  (let [k [ns f]
+        c (get @vars k)]
+    (if (some? c)
+      (when-not (= c :none) @c)
+      (let [v (resolve (symbol ns f))]
+        (swap! vars assoc k (or v :none))
+        (when v @v)))))
+
+(defn run
+  "Call the actor's function f with self, its state and args. Keeps the returned state when it is a map.
+  Returns nil, or an error message (and the actor waits for its file to reload)."
+  [id f args]
+  (let [o (get @objects id)]
+    (when (and o (not (contains? @failed id)))
+      (when-let [fun (lookup (:ns o) f)]
+        (try
+          (let [s (apply fun (:self o) (:state o) args)]
+            (when (and (map? s) (contains? @objects id))
+              (swap! objects assoc-in [id :state] s))
+            nil)
+          (catch :default e
+            (swap! failed conj id)
+            (str (:ns o) "/" f ": " (or (ex-message e) (str e)))))))))
+
+(defn- tick-one
+  "One actor's tick inside step: [id new-entry] and maybe an error in errs."
+  [errs fl dt [id o]]
+  (if (contains? fl id)
+    [id o]
+    (if-let [fun (lookup (:ns o) "tick")]
+      (try
+        (let [s (fun (:self o) (:state o) dt)]
+          [id (if (map? s) (assoc o :state s) o)])
+        (catch :default e
+          (swap! failed conj id)
+          (swap! errs conj (str (:ns o) "/tick: " (or (ex-message e) (str e))))
+          [id o]))
+      [id o])))
+
+(defn step
+  "Run `tick` for every actor. Returns the error messages.
+  Builds the next table in one pass: an assoc into a shared map copies it, so one assoc per actor would cost
+  O(actors^2) per frame."
+  [dt]
+  (let [before @objects
+        errs (atom [])
+        fl @failed
+        after (into {} (map #(tick-one errs fl dt %) before))]
+    (if (identical? before @objects)
+      (reset! objects after)
+      ;; a tick spawned or destroyed actors: keep the new states of the ones still there
+      (swap! objects (fn [cur] (reduce (fn [c [id o]] (if (contains? c id) (assoc c id o) c)) cur after))))
+    @errs))
+
+(defn add! [id ns self state]
+  (swap! objects assoc id {:ns ns :self self :state state})
+  (swap! failed disj id)
+  (run id "begin-play" []))
+
+(defn remove! [id reason]
+  (let [e (run id "end-play" [reason])]
+    (swap! objects dissoc id)
+    (swap! failed disj id)
+    e))
+
+(defn state-of [id] (:state (get @objects id)))
+
+(defn log-errors [e] (when e (plisp.unreal/log e)) nil)
+
+(defn reloaded!
+  "After a namespace is evaluated again: look its functions up afresh and give its failed actors another go."
+  [ns]
+  (swap! vars (fn [m] (into {} (remove (fn [[[n _] _]] (= n ns)) m))))
+  (swap! failed (fn [s] (set (remove #(= ns (:ns (get @objects %))) s))))
+  nil)

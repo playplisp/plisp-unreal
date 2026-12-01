@@ -1,0 +1,43 @@
+#include "PlispApi.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+
+DEFINE_LOG_CATEGORY(LogPlisp);
+
+static void* GPlispLib = nullptr;
+
+bool Plisp::IsLibraryLoaded() { return GPlispLib != nullptr; }
+
+class FPLispRuntimeModule : public IModuleInterface
+{
+public:
+	virtual void StartupModule() override
+	{
+		const FString Base = IPluginManager::Get().FindPlugin(TEXT("PLisp"))->GetBaseDir();
+#if PLATFORM_WINDOWS
+		const FString Path = FPaths::Combine(Base, TEXT("Binaries/ThirdParty/PLispLib/Win64/plisp_capi.dll"));
+#elif PLATFORM_MAC
+		const FString Path = FPaths::Combine(Base, TEXT("Binaries/ThirdParty/PLispLib/Mac/libplisp_capi.dylib"));
+#else
+		const FString Path;
+#endif
+		GPlispLib = Path.IsEmpty() ? nullptr : FPlatformProcess::GetDllHandle(*Path);
+		if (GPlispLib)
+		{
+			UE_LOG(LogPlisp, Log, TEXT("p'lisp library loaded from %s"), *Path);
+		}
+		else
+		{
+			UE_LOG(LogPlisp, Error, TEXT("p'lisp library missing at %s. Run tools/build-plisp-capi.sh."), *Path);
+		}
+	}
+
+	virtual void ShutdownModule() override
+	{
+		// The library stays loaded until the process exits: instances are freed by their subsystems first,
+		// and Unreal does not unload native libraries reliably mid-session.
+	}
+};
+
+IMPLEMENT_MODULE(FPLispRuntimeModule, PLispRuntime)

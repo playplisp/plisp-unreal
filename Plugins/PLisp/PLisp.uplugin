@@ -1,0 +1,20 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.0.1-tracer",
+	"FriendlyName": "p'lisp",
+	"Description": "Clojure-style scripting for Unreal Engine, with nREPL live eval in the running game.",
+	"Category": "Scripting",
+	"CreatedBy": "p'lisp",
+	"CreatedByURL": "https://playplisp.com",
+	"CanContainContent": false,
+	"IsBetaVersion": true,
+	"Modules": [
+		{
+			"Name": "PLispRuntime",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64", "Mac" ]
+		}
+	]
+}

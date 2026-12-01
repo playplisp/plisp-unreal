@@ -1,0 +1,12 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "",
+	"Category": "",
+	"Description": "p'lisp for Unreal: tracer and demo project",
+	"Modules": [
+		{ "Name": "PlispTracer", "Type": "Runtime", "LoadingPhase": "Default" }
+	],
+	"Plugins": [
+		{ "Name": "PLisp", "Enabled": true }
+	]
+}
