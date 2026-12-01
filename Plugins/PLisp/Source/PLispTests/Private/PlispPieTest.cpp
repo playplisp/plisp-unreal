@@ -214,7 +214,6 @@ private:
 
 	FAutomationTestBase* Test;
 	TArray<TWeakObjectPtr<AActor>> Placed;
-	const FVector O(3000, 0, 0); // away from where the player spawns
 	EPhase Phase = EPhase::Start;
 	int32 Cycle = 0;
 	double Since = 0;
