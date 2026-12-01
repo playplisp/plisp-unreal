@@ -19,14 +19,15 @@ static TAutoConsoleVariable<int32> CVarPlispPerActor(
 	TEXT("Tracer: 0 = one crossing per frame for every tick (plisp.unreal.rt/step); 1 = one crossing per actor."));
 
 static FAutoConsoleCommandWithWorldAndArgs CmdPlispBench(
-	TEXT("plisp.bench"), TEXT("plisp.bench N: spawn N cubes running Plisp/bench.plisp"),
+	TEXT("plisp.bench"), TEXT("plisp.bench N [script]: spawn N cubes running a script (default Plisp/bench.plisp; the demo is Plisp/orbiter.plisp)"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		if (World && World->GetGameInstance())
 		{
 			if (UPlispSubsystem* Sub = World->GetGameInstance()->GetSubsystem<UPlispSubsystem>())
 			{
-				Sub->StartBench(Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 1000);
+				Sub->StartBench(Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 1000,
+					Args.Num() > 1 ? Args[1] : FString(TEXT("Plisp/bench.plisp")));
 			}
 		}
 	}));
@@ -97,6 +98,7 @@ void UPlispSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 #endif
 
 	FParse::Value(FCommandLine::Get(), TEXT("PlispBench="), PendingBench);
+	FParse::Value(FCommandLine::Get(), TEXT("PlispScript="), PendingScript);
 	double QuitAfter = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("PlispQuitAfter="), QuitAfter) && QuitAfter > 0)
 	{
@@ -343,7 +345,7 @@ void UPlispSubsystem::Tick(float DeltaTime)
 
 	if (PendingBench > 0 && bPlaying)
 	{
-		StartBench(PendingBench);
+		StartBench(PendingBench, PendingScript);
 		PendingBench = 0;
 	}
 
@@ -371,7 +373,7 @@ void UPlispSubsystem::Tick(float DeltaTime)
 	}
 }
 
-void UPlispSubsystem::StartBench(int32 Count)
+void UPlispSubsystem::StartBench(int32 Count, const FString& ScriptPath)
 {
 	UWorld* World = GetWorld();
 	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
@@ -392,9 +394,9 @@ void UPlispSubsystem::StartBench(int32 Count)
 		A->GetStaticMeshComponent()->SetStaticMesh(Cube);
 		A->SetActorScale3D(FVector(0.25));
 		UPlispComponent* C = NewObject<UPlispComponent>(A);
-		C->Script.FilePath = TEXT("Plisp/bench.plisp");
+		C->Script.FilePath = ScriptPath;
 		A->AddInstanceComponent(C);
 		C->RegisterComponent(); // the actor has begun play, so this runs the component's BeginPlay
 	}
-	UE_LOG(LogPlisp, Log, TEXT("bench: spawned %d cubes"), Count);
+	UE_LOG(LogPlisp, Log, TEXT("bench: spawned %d cubes running %s"), Count, *ScriptPath);
 }

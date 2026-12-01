@@ -32,11 +32,27 @@ Questions from the plan (`docs/design/unreal-scripting.md` §12 in the p'lisp re
 About 33 µs per actor per frame, linear. At 60 fps a frame has 16.7 ms, so about 500 scripted actors fit today.
 The library builds as a 6.3 MB universal dylib in about 37 s.
 
+## Measured in Unreal 5.8 on the M3 Pro (`-game`, `plisp.bench`)
+
+| Case | 100 actors | 1,000 actors |
+|---|---|---|
+| One crossing per frame | 4.3 ms/frame (about 56 fps, likely capped) | 39.8 ms/frame (about 23 fps) |
+| One crossing per actor | — | 64 ms/frame (about 15 fps) |
+
+- About 40 µs per scripted actor per frame in the engine, against 33 µs in the C test. The p'lisp step is most of
+  the frame at 1,000 actors. Batching saves about 40%.
+- The library loads, and nREPL answers inside the running game (`(count @plisp.unreal.rt/objects)` gave 1000).
+- `(ue/v* [0.0 0.0 30.0] 0.016)` gives exact decimals `[0 0 0.48]` because the literal is exact; adding a double
+  location brings it back to doubles. Host reads accept both.
+- Build: UE 5.8's `UFunction::ParmsSize` is `uint16` (a cast was needed). With the Epic launcher's editor open,
+  build with `-NoHotReloadFromIDE`, or `-game` runs stale hot-reload copies.
+- The game log on a Mac is `~/Library/Logs/PlispTracer/PlispTracer.log`. First `-game` launch to cubes: about 24 s.
+- Disk: engine 42 GB, `~/Library/Application Support/Epic` 0.5 GB, project 0.5 GB.
+
 ## Still to run with the engine (his Mac)
 
-1. The library loads in the editor and is staged into a packaged Development build.
-2. 100 and 1,000 actors in PIE (`plisp.bench`), with `plisp.PerActor` 0 and 1; one reflective `ue/call` against a
-   fast native.
+1. The library is staged into a packaged Development build.
+2. One reflective `ue/call` against a fast native.
 3. Start and stop PIE 20 times; two-player PIE gets two ports.
 4. Save from VS Code while the editor is in the background; Calva eval; eval while paused.
 5. Live Coding of project C++ during PIE.

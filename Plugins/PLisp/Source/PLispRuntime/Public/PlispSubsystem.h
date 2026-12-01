@@ -43,8 +43,8 @@ public:
 	plisp* Instance() const { return P; }
 	float LastDeltaSeconds = 0.f;
 
-	/** Spawn N cubes running the bench script (tracer question 2). */
-	void StartBench(int32 Count);
+	/** Spawn N cubes running a script (default Plisp/bench.plisp; tracer question 2, and the Orbit demo). */
+	void StartBench(int32 Count, const FString& ScriptPath = TEXT("Plisp/bench.plisp"));
 
 private:
 	bool LoadScript(const FString& AbsPath, FString& OutNs);
@@ -75,5 +75,6 @@ private:
 	int32 StepFrames = 0;
 	double NextReport = 0;
 	int32 PendingBench = 0;
+	FString PendingScript = TEXT("Plisp/bench.plisp");
 	double QuitAt = 0;
 };

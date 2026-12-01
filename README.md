@@ -14,7 +14,8 @@ plugin is built. It works in C++ projects on macOS and Windows.
 3. Press Play. The Output Log shows `nREPL listening on 127.0.0.1:7888`.
 4. In the console (the backtick key), type `plisp.bench 1000`: 1,000 cubes run `Plisp/bench.plisp`, and the
    log prints the time per frame every 2 seconds.
-5. In VS Code with Calva, open this folder, run "Connect to a running REPL Server" (generic), and pick the port
+5. For the demo, type `plisp.bench 200 Plisp/orbiter.plisp`: 200 cubes orbit.
+6. In VS Code with Calva, open this folder, run "Connect to a running REPL Server" (generic), and pick the port
    from `.nrepl-port`. Evaluate forms in `Plisp/orbiter.plisp` while the game runs.
 
 ## A script
