@@ -43,6 +43,16 @@ TStatId UPlispSubsystem::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UPlispSubsystem, STATGROUP_Tickables);
 }
 
+int32 UPlispSubsystem::NreplPort() const
+{
+	uint16 Port = 0;
+	if (Repl)
+	{
+		plisp_nrepl_port(Repl, &Port);
+	}
+	return Port;
+}
+
 FString UPlispSubsystem::ErrorText() const { return P ? FString(UTF8_TO_TCHAR(plisp_error(P))) : TEXT(""); }
 
 void UPlispSubsystem::Initialize(FSubsystemCollectionBase& Collection)

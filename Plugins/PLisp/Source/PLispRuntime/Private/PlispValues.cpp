@@ -557,7 +557,8 @@ PLISP_HOST(SpawnMesh)
 
 PLISP_HOST(Destroy)
 {
-	if (AActor* A = N >= 1 ? Cast<AActor>(ToObject(SUB, Args[0])) : nullptr) A->Destroy();
+	// self (a component) destroys its actor, as in (ue/destroy self).
+	if (AActor* A = N >= 1 ? ToActor(SUB, Args[0]) : nullptr) A->Destroy();
 	return PLISP_OK;
 }
 

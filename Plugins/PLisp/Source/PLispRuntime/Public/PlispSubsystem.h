@@ -61,6 +61,8 @@ public:
 	UObject* ObjectOf(int64 Id) const;
 
 	plisp* Instance() const { return P; }
+	/** The nREPL port, or 0 when nREPL is off. */
+	int32 NreplPort() const;
 	float LastDeltaSeconds = 0.f;
 
 	/** Spawn N cubes running a script (default Plisp/bench.plisp; tracer question 2, and the Orbit demo). */

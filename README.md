@@ -36,18 +36,49 @@ plugin is built. It works in C++ projects on macOS and Windows.
     (assoc state :t t)))
 ```
 
-Add a **Plisp** component to an actor and set its Script to `Plisp/orbiter.plisp`.
+## Use it in your level
+
+1. Select any actor in the level, click **Add**, and pick **p'lisp Script**.
+2. In the Details panel, set **Script** to a `.plisp` file in the project's `Plisp/` folder.
+3. Optional: set **State** to an EDN map, such as `{:radius 300.0}`. `begin-play` gets it as `state`, so each
+   placed actor can have its own values.
+4. Press Play. Script errors show on screen in red and in the Output Log; the actor waits until you save a fix.
+5. Connect Calva to the port in `.nrepl-port` (7888). Each Play starts a fresh p'lisp instance, so reconnect
+   after you stop and start Play.
+
+## Functions a script can define
+
+| Function | When |
+|---|---|
+| `(begin-play self state)` | The actor begins play. Returns the state |
+| `(tick self state dt)` | Every frame. Returns the state |
+| `(end-play self state reason)` | The actor leaves (`:destroyed`, `:end-play-in-editor`, ...) |
+| `(on-begin-overlap self state other)` | Another actor starts to overlap this one. Returns the state |
+| `(on-end-overlap self state other)` | It stops overlapping. Returns the state |
+| `(on-hit self state other hit)` | A blocking hit; `hit` is `{:impulse [x y z] :location [x y z] :normal [x y z]}`. Turns on "Simulation Generates Hit Events" for the actor |
+
+The plugin listens only for the events a script defines, so the others cost nothing. Blueprint can call any
+other function with **Call Script** on the component.
+
+**Keys and mouse** are read in `tick`: `(ue/key-down? :w)`, `(ue/key-pressed? :space-bar)`,
+`(ue/key-released? "LeftMouseButton")`, `(ue/key-value "Gamepad_LeftX")`, `(ue/mouse-delta)`. Key names are
+Unreal's (`EKeys`), in any case, with or without dashes. `(ue/print ...)` writes on screen in Play.
 
 ## What's in the tracer
 
 - `UPlispSubsystem`: one p'lisp instance per game instance (a fresh one at each Play), nREPL on 127.0.0.1 only,
   polled once per frame on the game thread, and every script's `tick` in one call per frame.
-- `UPlispComponent`: runs one namespace on its actor (`begin-play`, `tick`, `end-play`).
+- `UPlispComponent` ("p'lisp Script"): runs one namespace on its actor, with its starting state and events.
 - `plisp.unreal`: `location`, `set-location!`, `add-offset!`, `rotation`, `dt`, `time`, `sin`, `cos`, `log`,
-  `spawn-mesh`, `destroy`, `find-all`, `component`, and the reflective `call`, `call-static`, `get`, `set!`, which
-  reach anything Blueprint can.
+  `spawn-mesh`, `destroy`, `find-all`, `component`, `print`, the input functions above, and the reflective
+  `call`, `call-static`, `get`, `set!`, which reach anything Blueprint can.
+- Calls that the engine makes while p'lisp is running (a script destroys an actor, a move starts an overlap) wait
+  until p'lisp returns, then run in order.
 - Scripts reload when saved.
 - `tests/prelude_test.c`: the p'lisp half, tested against the real C library with no engine
   (`tools/test-prelude.sh`).
+- `PLisp.PIE.StartStop` (editor automation test): places scripted actors in a new level, then starts and stops
+  Play 20 times, checking ticks, overlap and hit events, a script that destroys its own actor, the Details-panel
+  state, keys, and that nREPL comes back on the same port. Run it with no window (`tools/run-editor-tests.sh`).
 
 MIT licence.
