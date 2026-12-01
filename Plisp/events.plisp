@@ -1,0 +1,22 @@
+;; Events demo and test script: put it on an actor that something hits or passes through.
+;; State from the Details panel (for example {:label "gate"}) arrives in begin-play.
+(ns demo.events
+  (:require [plisp.unreal :as ue]))
+
+(defn begin-play [self state]
+  (merge {:overlaps 0 :hits 0 :jumps 0} state))
+
+(defn on-begin-overlap [self state other]
+  (ue/print (or (:label state) "actor") "overlap" other)
+  (update state :overlaps inc))
+
+(defn on-end-overlap [self state other]
+  state)
+
+(defn on-hit [self state other hit]
+  (update state :hits inc))
+
+(defn tick [self state dt]
+  (if (ue/key-pressed? :space-bar)
+    (update state :jumps inc)
+    state))

@@ -33,8 +33,28 @@ public:
 	/** Evaluate source text; on failure logs and returns false. Result printed as EDN into OutEdn. */
 	bool Eval(const FString& Source, FString* OutEdn = nullptr);
 
+	/**
+	 * Attach, detach and events may come from inside p'lisp (a script destroys an actor, or set-location! starts an
+	 * overlap). plisp.h refuses plisp_call from inside a host function, so those are queued and run as soon as
+	 * p'lisp returns. Outside p'lisp they run at once.
+	 */
 	void Attach(UPlispComponent* Component);
 	void Detach(UPlispComponent* Component, const TCHAR* Reason);
+
+	/** An engine event for a script (on-hit, on-begin-overlap, on-end-overlap). */
+	struct FEvent
+	{
+		FString Fn;
+		TWeakObjectPtr<UObject> Other;
+		bool bHit = false;
+		FVector Impulse = FVector::ZeroVector;
+		FVector Location = FVector::ZeroVector;
+		FVector Normal = FVector::ZeroVector;
+	};
+	void QueueEvent(UPlispComponent* Component, FEvent&& Event);
+
+	/** Show a line on screen in PIE and Development builds (errors in red), and in the log. */
+	void Say(const FString& Line, bool bError);
 
 	/** Id table (§8): one id per object for the life of the instance; weak, so a destroyed object reads nil. */
 	int64 IdOf(UObject* Object);
@@ -52,6 +72,33 @@ private:
 	void RunStep(float DeltaTime);
 	void LogErrors(plisp_val Errors);
 	FString ErrorText() const;
+	void AttachNow(UPlispComponent* Component);
+	void DetachNow(int64 Id, const FString& Reason);
+	void DispatchNow(int64 Id, const FEvent& Event);
+	void BindEvents(UPlispComponent* Component, const FString& Ns);
+	/** Run what was queued while p'lisp was busy. */
+	void Flush();
+	bool Busy() const { return Depth > 0; }
+
+	/** How deep we are inside p'lisp (a plisp_call or plisp_eval, or an nREPL poll). */
+	int32 Depth = 0;
+	struct FDepth
+	{
+		int32& D;
+		explicit FDepth(int32& InD) : D(InD) { ++D; }
+		~FDepth() { --D; }
+	};
+
+	enum class EOp : uint8 { Attach, Detach, Event };
+	struct FOp
+	{
+		EOp Kind;
+		TWeakObjectPtr<UPlispComponent> Component;
+		int64 Id = 0;
+		FString Reason;
+		FEvent Event;
+	};
+	TArray<FOp> Pending;
 
 	plisp* P = nullptr;
 	plisp_nrepl* Repl = nullptr;
@@ -60,6 +107,7 @@ private:
 	plisp_val AddFn = PLISP_NIL;
 	plisp_val RemoveFn = PLISP_NIL;
 	plisp_val IdKey = PLISP_NIL;
+	plisp_val HandlesFn = PLISP_NIL;
 
 	TMap<int64, TWeakObjectPtr<UObject>> Objects;
 	TMap<TWeakObjectPtr<UObject>, int64> Ids;
@@ -68,6 +116,7 @@ private:
 	struct FScript { FString Ns; FDateTime Stamp; };
 	TMap<FString, FScript> Scripts;        // absolute path -> namespace, last load time
 	TMap<int64, FString> ComponentNs;      // component id -> namespace
+	TMap<int64, TWeakObjectPtr<UPlispComponent>> Components;
 	double NextReloadCheck = 0;
 
 	// Tracer timing (§12 question 2).

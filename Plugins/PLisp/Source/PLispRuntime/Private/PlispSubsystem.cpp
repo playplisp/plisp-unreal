@@ -1,5 +1,6 @@
 #include "PlispSubsystem.h"
 
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Camera/CameraActor.h"
 #include "Engine/StaticMeshActor.h"
@@ -78,6 +79,7 @@ void UPlispSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	plisp_eval(P, "plisp.unreal.rt/run", 19, &RunFn);
 	plisp_eval(P, "plisp.unreal.rt/add!", 20, &AddFn);
 	plisp_eval(P, "plisp.unreal.rt/remove!", 23, &RemoveFn);
+	plisp_eval(P, "plisp.unreal.rt/handles", 23, &HandlesFn);
 	IdKey = Plisp::Kw(P, "ue/id");
 
 #if !UE_BUILD_SHIPPING
@@ -114,6 +116,7 @@ void UPlispSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UPlispSubsystem::Deinitialize()
 {
+	Flush(); // end-play of actors removed while p'lisp was busy
 	plisp_nrepl_stop(Repl);
 	Repl = nullptr;
 	plisp_free(P);
@@ -122,6 +125,8 @@ void UPlispSubsystem::Deinitialize()
 	Ids.Empty();
 	Scripts.Empty();
 	ComponentNs.Empty();
+	Components.Empty();
+	Pending.Empty();
 	Super::Deinitialize();
 }
 
@@ -132,18 +137,29 @@ bool UPlispSubsystem::Eval(const FString& Source, FString* OutEdn)
 		return false;
 	}
 	const FTCHARToUTF8 Utf8(*Source);
-	const plisp_frame F = plisp_frame_push(P);
-	plisp_val Out = PLISP_NIL;
-	const plisp_status S = plisp_eval(P, Utf8.Get(), Utf8.Length(), &Out);
-	if (S == PLISP_OK && OutEdn)
+	if (Busy())
 	{
-		*OutEdn = Plisp::ToEdn(P, Out);
+		// From a Blueprint or C++ function that a script called: plisp.h does not allow re-entry yet.
+		Say(TEXT("p'lisp cannot be called from inside a p'lisp call yet (CallScript from a function a script called)"), true);
+		return false;
 	}
-	if (S != PLISP_OK)
+	plisp_status S;
 	{
-		UE_LOG(LogPlisp, Error, TEXT("%s"), *ErrorText());
+		FDepth In(Depth);
+		const plisp_frame F = plisp_frame_push(P);
+		plisp_val Out = PLISP_NIL;
+		S = plisp_eval(P, Utf8.Get(), Utf8.Length(), &Out);
+		if (S == PLISP_OK && OutEdn)
+		{
+			*OutEdn = Plisp::ToEdn(P, Out);
+		}
+		if (S != PLISP_OK)
+		{
+			Say(ErrorText(), true);
+		}
+		plisp_frame_pop(P, F);
 	}
-	plisp_frame_pop(P, F);
+	Flush();
 	return S == PLISP_OK;
 }
 
@@ -179,6 +195,17 @@ bool UPlispSubsystem::LoadScript(const FString& AbsPath, FString& OutNs)
 	{
 		Eval(FString::Printf(TEXT("(plisp.unreal.rt/reloaded! \"%s\")"), *OutNs));
 		UE_LOG(LogPlisp, Log, TEXT("Reloaded %s"), *OutNs);
+		// The new file may define event functions the old one did not, or drop some.
+		for (const TPair<int64, FString>& C : ComponentNs)
+		{
+			if (C.Value == OutNs)
+			{
+				if (UPlispComponent* Comp = Components.FindRef(C.Key).Get())
+				{
+					BindEvents(Comp, OutNs);
+				}
+			}
+		}
 	}
 	return true;
 }
@@ -223,7 +250,7 @@ void UPlispSubsystem::LogErrors(plisp_val Errors)
 	{
 		if (Errors != PLISP_NIL)
 		{
-			UE_LOG(LogPlisp, Error, TEXT("%s"), *Plisp::ToDisplay(P, Errors));
+			Say(Plisp::ToDisplay(P, Errors), true);
 		}
 		return;
 	}
@@ -231,8 +258,27 @@ void UPlispSubsystem::LogErrors(plisp_val Errors)
 	{
 		plisp_val E = PLISP_NIL;
 		plisp_nth(P, Errors, I, &E);
-		UE_LOG(LogPlisp, Error, TEXT("%s"), *Plisp::ToDisplay(P, E));
+		Say(Plisp::ToDisplay(P, E), true);
 	}
+}
+
+void UPlispSubsystem::Say(const FString& Line, bool bError)
+{
+	if (bError)
+	{
+		UE_LOG(LogPlisp, Error, TEXT("%s"), *Line);
+	}
+	else
+	{
+		UE_LOG(LogPlisp, Log, TEXT("%s"), *Line);
+	}
+#if !UE_BUILD_SHIPPING
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, bError ? 10.f : 5.f, bError ? FColor::Red : FColor::Cyan,
+			TEXT("p'lisp: ") + Line);
+	}
+#endif
 }
 
 void UPlispSubsystem::Attach(UPlispComponent* Component)
@@ -241,7 +287,97 @@ void UPlispSubsystem::Attach(UPlispComponent* Component)
 	{
 		return;
 	}
+	if (Busy())
+	{
+		Pending.Add({EOp::Attach, Component});
+		return;
+	}
+	AttachNow(Component);
+	Flush();
+}
+
+void UPlispSubsystem::Detach(UPlispComponent* Component, const TCHAR* Reason)
+{
+	if (!P)
+	{
+		return;
+	}
+	if (Component->PlispId == 0)
+	{
+		// Never attached, or its attach is still queued: drop that, so it neither begins nor ends.
+		Pending.RemoveAll([Component](const FOp& Op) { return Op.Kind == EOp::Attach && Op.Component.Get() == Component; });
+		return;
+	}
+	const int64 Id = Component->PlispId;
+	Component->PlispId = 0; // no more events for it
+	if (Busy())
+	{
+		FOp Op{EOp::Detach};
+		Op.Id = Id;
+		Op.Reason = Reason;
+		Pending.Add(MoveTemp(Op));
+		return;
+	}
+	DetachNow(Id, Reason);
+	Flush();
+}
+
+void UPlispSubsystem::QueueEvent(UPlispComponent* Component, FEvent&& Event)
+{
+	if (!P || Component->PlispId == 0)
+	{
+		return;
+	}
+	if (Busy())
+	{
+		FOp Op{EOp::Event, Component};
+		Op.Id = Component->PlispId;
+		Op.Event = MoveTemp(Event);
+		Pending.Add(MoveTemp(Op));
+		return;
+	}
+	DispatchNow(Component->PlispId, Event);
+	Flush();
+}
+
+void UPlispSubsystem::Flush()
+{
+	// Each op may queue more (an end-play that destroys another actor). The cap stops a loop of scripts that keep
+	// spawning and destroying each other from hanging the frame; the rest wait for the next frame.
+	int32 Budget = 10000;
+	while (!Busy() && Pending.Num() > 0 && Budget-- > 0)
+	{
+		const FOp Op = Pending[0];
+		Pending.RemoveAt(0);
+		switch (Op.Kind)
+		{
+		case EOp::Attach:
+			if (UPlispComponent* C = Op.Component.Get())
+			{
+				AttachNow(C);
+			}
+			break;
+		case EOp::Detach:
+			DetachNow(Op.Id, Op.Reason);
+			break;
+		case EOp::Event:
+			if (ComponentNs.Contains(Op.Id))
+			{
+				DispatchNow(Op.Id, Op.Event);
+			}
+			break;
+		}
+	}
+}
+
+void UPlispSubsystem::AttachNow(UPlispComponent* Component)
+{
 	const FString Abs = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Component->Script.FilePath);
+	if (Component->Script.FilePath.IsEmpty())
+	{
+		Say(FString::Printf(TEXT("%s has no script file set"), *Component->GetPathName()), true);
+		return;
+	}
 	FString Ns;
 	if (!LoadScript(Abs, Ns))
 	{
@@ -249,44 +385,130 @@ void UPlispSubsystem::Attach(UPlispComponent* Component)
 	}
 	Component->PlispId = IdOf(Component);
 	ComponentNs.Add(Component->PlispId, Ns);
+	Components.Add(Component->PlispId, Component);
 
-	const plisp_frame F = plisp_frame_push(P);
-	plisp_val Args[4] = {PLISP_NIL, Plisp::Str(P, Ns), Plisp::ObjectRef(this, Component), PLISP_NIL};
-	plisp_int(P, Component->PlispId, &Args[0]);
-	plisp_map(P, nullptr, 0, &Args[3]);
-	plisp_val Out = PLISP_NIL;
-	if (plisp_call(P, AddFn, Args, 4, &Out) != PLISP_OK)
 	{
-		UE_LOG(LogPlisp, Error, TEXT("%s"), *ErrorText());
+		FDepth In(Depth);
+		const plisp_frame F = plisp_frame_push(P);
+		plisp_val Args[4] = {PLISP_NIL, Plisp::Str(P, Ns), Plisp::ObjectRef(this, Component), PLISP_NIL};
+		plisp_int(P, Component->PlispId, &Args[0]);
+
+		// The starting state from the Details panel, as EDN.
+		const FString StateText = Component->State.TrimStartAndEnd();
+		plisp_kind Kind = PLISP_K_NIL;
+		if (!StateText.IsEmpty())
+		{
+			const FTCHARToUTF8 Utf8(*StateText);
+			if (plisp_read_edn(P, Utf8.Get(), Utf8.Length(), &Args[3]) != PLISP_OK
+				|| plisp_kind_of(P, Args[3], &Kind) != PLISP_OK || Kind != PLISP_K_MAP)
+			{
+				Say(FString::Printf(TEXT("%s: State should be an EDN map such as {:speed 2.0}, not %s"),
+					*Component->GetOwner()->GetActorNameOrLabel(), *StateText), true);
+				Args[3] = PLISP_NIL;
+			}
+		}
+		if (Args[3] == PLISP_NIL)
+		{
+			plisp_map(P, nullptr, 0, &Args[3]);
+		}
+
+		plisp_val Out = PLISP_NIL;
+		if (plisp_call(P, AddFn, Args, 4, &Out) != PLISP_OK)
+		{
+			Say(ErrorText(), true);
+		}
+		else if (Out != PLISP_NIL)
+		{
+			LogErrors(Out);
+		}
+		plisp_frame_pop(P, F);
+	}
+	if (Component->PlispId != 0) // begin-play may have destroyed its own actor
+	{
+		BindEvents(Component, Ns);
+	}
+}
+
+void UPlispSubsystem::BindEvents(UPlispComponent* Component, const FString& Ns)
+{
+	bool B[3] = {false, false, false};
+	{
+		FDepth In(Depth);
+		const plisp_frame F = plisp_frame_push(P);
+		plisp_val Arg = Plisp::Str(P, Ns);
+		plisp_val Out = PLISP_NIL;
+		if (plisp_call(P, HandlesFn, &Arg, 1, &Out) == PLISP_OK)
+		{
+			for (size_t I = 0; I < 3; ++I)
+			{
+				plisp_val V = PLISP_NIL;
+				plisp_nth(P, Out, I, &V);
+				plisp_to_bool(P, V, &B[I]);
+			}
+		}
+		plisp_frame_pop(P, F);
+	}
+	Component->BindEvents(B[0], B[1], B[2]);
+}
+
+void UPlispSubsystem::DetachNow(int64 Id, const FString& Reason)
+{
+	{
+		FDepth In(Depth);
+		const plisp_frame F = plisp_frame_push(P);
+		plisp_val Args[2] = {PLISP_NIL, Plisp::Kw(P, TCHAR_TO_UTF8(*Reason))};
+		plisp_int(P, Id, &Args[0]);
+		plisp_val Out = PLISP_NIL;
+		if (plisp_call(P, RemoveFn, Args, 2, &Out) != PLISP_OK)
+		{
+			Say(ErrorText(), true);
+		}
+		else if (Out != PLISP_NIL)
+		{
+			LogErrors(Out);
+		}
+		plisp_frame_pop(P, F);
+	}
+	ComponentNs.Remove(Id);
+	Components.Remove(Id);
+}
+
+void UPlispSubsystem::DispatchNow(int64 Id, const FEvent& Event)
+{
+	FDepth In(Depth);
+	const plisp_frame F = plisp_frame_push(P);
+	TArray<plisp_val, TInlineAllocator<2>> Items;
+	Items.Add(Plisp::ObjectRef(this, Event.Other.Get()));
+	if (Event.bHit)
+	{
+		const double Imp[3] = {Event.Impulse.X, Event.Impulse.Y, Event.Impulse.Z};
+		const double Loc[3] = {Event.Location.X, Event.Location.Y, Event.Location.Z};
+		const double Nor[3] = {Event.Normal.X, Event.Normal.Y, Event.Normal.Z};
+		plisp_val Kvs[6] = {Plisp::Kw(P, "impulse"), Plisp::Doubles(P, Imp, 3), Plisp::Kw(P, "location"),
+			Plisp::Doubles(P, Loc, 3), Plisp::Kw(P, "normal"), Plisp::Doubles(P, Nor, 3)};
+		plisp_val Hit = PLISP_NIL;
+		plisp_map(P, Kvs, 3, &Hit);
+		Items.Add(Hit);
+	}
+	plisp_val Args[3] = {PLISP_NIL, Plisp::Str(P, Event.Fn), PLISP_NIL};
+	plisp_int(P, Id, &Args[0]);
+	plisp_vector(P, Items.GetData(), Items.Num(), &Args[2]);
+	plisp_val Out = PLISP_NIL;
+	if (plisp_call(P, RunFn, Args, 3, &Out) != PLISP_OK)
+	{
+		Say(ErrorText(), true);
 	}
 	else if (Out != PLISP_NIL)
 	{
-		LogErrors(Out);
+		Say(Plisp::ToDisplay(P, Out), true);
 	}
 	plisp_frame_pop(P, F);
-}
-
-void UPlispSubsystem::Detach(UPlispComponent* Component, const TCHAR* Reason)
-{
-	if (!P || Component->PlispId == 0)
-	{
-		return;
-	}
-	const plisp_frame F = plisp_frame_push(P);
-	plisp_val Args[2] = {PLISP_NIL, Plisp::Kw(P, TCHAR_TO_UTF8(Reason))};
-	plisp_int(P, Component->PlispId, &Args[0]);
-	plisp_val Out = PLISP_NIL;
-	if (plisp_call(P, RemoveFn, Args, 2, &Out) == PLISP_OK && Out != PLISP_NIL)
-	{
-		LogErrors(Out);
-	}
-	plisp_frame_pop(P, F);
-	ComponentNs.Remove(Component->PlispId);
 }
 
 void UPlispSubsystem::RunStep(float DeltaTime)
 {
 	const double T0 = FPlatformTime::Seconds();
+	FDepth In(Depth);
 	const plisp_frame F = plisp_frame_push(P);
 	plisp_val Dt = PLISP_NIL;
 	plisp_double(P, DeltaTime, &Dt);
@@ -295,7 +517,7 @@ void UPlispSubsystem::RunStep(float DeltaTime)
 		plisp_val Errors = PLISP_NIL;
 		if (plisp_call(P, StepFn, &Dt, 1, &Errors) != PLISP_OK)
 		{
-			UE_LOG(LogPlisp, Error, TEXT("step: %s"), *ErrorText());
+			Say(TEXT("step: ") + ErrorText(), true);
 		}
 		else
 		{
@@ -315,7 +537,7 @@ void UPlispSubsystem::RunStep(float DeltaTime)
 			plisp_val Out = PLISP_NIL;
 			if (plisp_call(P, RunFn, Args, 3, &Out) == PLISP_OK && Out != PLISP_NIL)
 			{
-				UE_LOG(LogPlisp, Error, TEXT("%s"), *Plisp::ToDisplay(P, Out));
+				Say(Plisp::ToDisplay(P, Out), true);
 			}
 			plisp_frame_pop(P, G);
 		}
@@ -358,14 +580,20 @@ void UPlispSubsystem::Tick(float DeltaTime)
 		NextReloadCheck = Now + 0.25;
 	}
 
+	Flush();
 	if (bPlaying && ComponentNs.Num() > 0)
 	{
 		RunStep(DeltaTime);
+		Flush(); // events and spawns from this frame's ticks
 	}
 
 	if (Repl)
 	{
-		plisp_nrepl_poll(Repl, 0);
+		{
+			FDepth In(Depth);
+			plisp_nrepl_poll(Repl, 0);
+		}
+		Flush();
 	}
 
 	if (QuitAt > 0 && Now >= QuitAt)

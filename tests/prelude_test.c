@@ -37,6 +37,8 @@ static void chk(plisp *p, plisp_status s, const char *what) { if (s != PLISP_OK)
 static void ev(plisp *p, const char *src, const char *what) { plisp_val o; chk(p, plisp_eval(p, src, strlen(src), &o), what); }
 static void show(plisp *p, const char *src) { plisp_val o; char b[1024]; size_t l; chk(p, plisp_eval(p, src, strlen(src), &o), src); plisp_print_edn(p, o, b, sizeof b, &l); printf("%s => %s\n", src, b); }
 
+static plisp_status nokey(plisp *p, const plisp_val *a, size_t n, plisp_val *o, void *u) { return plisp_bool(p, false, o); }
+
 int main(int argc, char **argv) {
   const char *root = argv[1];
   plisp_config cfg = {5000000, 0}; plisp *p; chk(NULL, plisp_open(&cfg, &p), "open");
@@ -45,6 +47,8 @@ int main(int argc, char **argv) {
   plisp_register(p, "plisp.unreal", "sin", fsin, 0);
   plisp_register(p, "plisp.unreal", "cos", fcos, 0);
   plisp_register(p, "plisp.unreal", "log", flog, 0);
+  plisp_register(p, "plisp.unreal", "print", flog, 0);
+  plisp_register(p, "plisp.unreal", "key-pressed?", nokey, 0);
   char path[1024];
   snprintf(path, sizeof path, "%s/Plugins/PLisp/Resources/Prelude/plisp-unreal.plisp", root); ev(p, slurp(path), "prelude");
   snprintf(path, sizeof path, "%s/Plisp/bench.plisp", root); ev(p, slurp(path), "bench.plisp");
@@ -97,6 +101,29 @@ int main(int argc, char **argv) {
   { plisp_val dt, e; size_t ne = 0; plisp_double(p, 0.016, &dt); chk(p, plisp_call(p, step, &dt, 1, &e), "step3"); plisp_count(p, e, &ne); printf("errors after a bad tick: %zu (expect %d); first: ", ne, N - 1); plisp_val f0; plisp_nth(p, e, 0, &f0); flog(p, &f0, 1, NULL, NULL); }
   { plisp_val dt, e; size_t ne = 0; plisp_double(p, 0.016, &dt); chk(p, plisp_call(p, step, &dt, 1, &e), "step4"); plisp_count(p, e, &ne); printf("errors next frame: %zu (expect 0: failed actors wait)\n", ne); }
   show(p, "(count @plisp.unreal.rt/objects)");
+  /* events: which ones a namespace listens for, and an on-hit with its hit map */
+  snprintf(path, sizeof path, "%s/Plisp/events.plisp", root); ev(p, slurp(path), "events.plisp");
+  show(p, "(plisp.unreal.rt/handles \"demo.events\")");
+  show(p, "(plisp.unreal.rt/handles \"demo.orbiter\")");
+  show(p, "(plisp.unreal.rt/handles \"no.such.ns\")");
+  {
+    plisp_frame f = plisp_frame_push(p);
+    plisp_val a[4], kv[2] = {KW, 0}, out;
+    plisp_int(p, N + 1, &a[0]); plisp_string(p, "demo.events", 11, &a[1]);
+    plisp_int(p, N + 1, &kv[1]); plisp_map(p, kv, 1, &a[2]);
+    const char *edn = "{:label \"gate\"}"; chk(p, plisp_read_edn(p, edn, strlen(edn), &a[3]), "state edn");
+    chk(p, plisp_call(p, add, a, 4, &out), "add! events");
+    plisp_val hitkv[2], hit, items[2], r[3];
+    plisp_keyword(p, "impulse", 7, &hitkv[0]); double imp[3] = {0, 0, 5}; plisp_doubles(p, imp, 3, &hitkv[1]);
+    plisp_map(p, hitkv, 1, &hit);
+    items[0] = a[2]; items[1] = hit; /* the "other" actor: itself, for the test */
+    plisp_int(p, N + 1, &r[0]); plisp_string(p, "on-hit", 6, &r[1]); plisp_vector(p, items, 2, &r[2]);
+    chk(p, plisp_call(p, run, r, 3, &out), "on-hit"); if (out != PLISP_NIL) { printf("on-hit error: "); flog(p, &out, 1, NULL, NULL); return 1; }
+    plisp_int(p, N + 1, &r[0]); plisp_string(p, "on-begin-overlap", 16, &r[1]); plisp_vector(p, items, 1, &r[2]);
+    chk(p, plisp_call(p, run, r, 3, &out), "on-begin-overlap"); if (out != PLISP_NIL) { printf("overlap error: "); flog(p, &out, 1, NULL, NULL); return 1; }
+    plisp_frame_pop(p, f);
+  }
+  { char q[64]; snprintf(q, sizeof q, "(plisp.unreal.rt/state-of %d)", N + 1); show(p, q); }
   /* nREPL */
   plisp_nrepl *n; chk(p, plisp_nrepl_start(p, 0, &n), "nrepl"); uint16_t port; plisp_nrepl_port(n, &port);
   FILE *pf = fopen("port", "w"); fprintf(pf, "%d", port); fclose(pf);

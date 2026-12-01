@@ -87,6 +87,13 @@
     (swap! failed disj id)
     e))
 
+(defn handles
+  "Which events a namespace listens for: [begin-overlap end-overlap hit]. The plugin binds only those."
+  [ns]
+  [(some? (resolve (symbol ns "on-begin-overlap")))
+   (some? (resolve (symbol ns "on-end-overlap")))
+   (some? (resolve (symbol ns "on-hit")))])
+
 (defn state-of [id] (:state (get @objects id)))
 
 (defn log-errors [e] (when e (plisp.unreal/log e)) nil)

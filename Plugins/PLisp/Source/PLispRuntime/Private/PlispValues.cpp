@@ -8,6 +8,9 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
+#include "Kismet/GameplayStatics.h"
 #include "PlispSubsystem.h"
 #include "UObject/UObjectIterator.h"
 
@@ -577,6 +580,70 @@ PLISP_HOST(Component)
 	return PLISP_OK;
 }
 
+// ---- Input, polled from tick (§9). Keys are Unreal key names, any case, with or without dashes:
+// "SpaceBar", :space-bar, "W", "LeftMouseButton", "Gamepad_FaceButton_Bottom". An optional last argument picks
+// the local player (0 by default).
+
+static APlayerController* PlayerFor(UPlispSubsystem* Sub, plisp* P, const plisp_val* Args, size_t N, size_t At)
+{
+	int64 Index = 0;
+	if (N > At)
+	{
+		plisp_to_int(P, Args[At], &Index);
+	}
+	const UWorld* W = Sub->GetWorld();
+	return W ? UGameplayStatics::GetPlayerController(W, static_cast<int32>(Index)) : nullptr;
+}
+
+static bool KeyOf(plisp* P, plisp_val V, FKey& Out)
+{
+	FString Name = ToName(P, V).Replace(TEXT("-"), TEXT(""));
+	Out = FKey(FName(*Name));
+	return Out.IsValid();
+}
+
+#define PLISP_KEY_HOST(Name, Expr) \
+	PLISP_HOST(Name) \
+	{ \
+		FKey Key; \
+		if (N < 1 || !KeyOf(P, Args[0], Key)) return Fail(P, TEXT("key-down?, key-pressed?, key-released?: expected a key name such as \"SpaceBar\" or :w")); \
+		APlayerController* PC = PlayerFor(SUB, P, Args, N, 1); \
+		return plisp_bool(P, PC && (Expr), Out); \
+	}
+
+PLISP_KEY_HOST(KeyDown, PC->IsInputKeyDown(Key))
+PLISP_KEY_HOST(KeyPressed, PC->WasInputKeyJustPressed(Key))
+PLISP_KEY_HOST(KeyReleased, PC->WasInputKeyJustReleased(Key))
+#undef PLISP_KEY_HOST
+
+PLISP_HOST(KeyValue)
+{
+	FKey Key;
+	if (N < 1 || !KeyOf(P, Args[0], Key)) return Fail(P, TEXT("key-value: expected a key name such as \"Gamepad_LeftX\""));
+	APlayerController* PC = PlayerFor(SUB, P, Args, N, 1);
+	return plisp_double(P, PC ? PC->GetInputAnalogKeyState(Key) : 0.0, Out);
+}
+
+PLISP_HOST(MouseDelta)
+{
+	APlayerController* PC = PlayerFor(SUB, P, Args, N, 0);
+	float X = 0, Y = 0;
+	if (PC) PC->GetInputMouseDelta(X, Y);
+	const double Xs[2] = {X, Y};
+	return plisp_doubles(P, Xs, 2, Out);
+}
+
+PLISP_HOST(Print)
+{
+	FString Line;
+	for (size_t I = 0; I < N; ++I)
+	{
+		Line += (I ? TEXT(" ") : TEXT("")) + ToDisplay(P, Args[I]);
+	}
+	SUB->Say(Line, false);
+	return PLISP_OK;
+}
+
 static plisp_status Invoke(UPlispSubsystem* Sub, UObject* Target, UFunction* Func, const plisp_val* Args, size_t N, plisp_val* Out)
 {
 	plisp* P = Sub->Instance();
@@ -671,6 +738,8 @@ void RegisterHostFunctions(plisp* P, UPlispSubsystem* Sub)
 		{"dt", Dt}, {"time", Time}, {"sin", Sin}, {"cos", Cos}, {"log", Log},
 		{"spawn-mesh", SpawnMesh}, {"destroy", Destroy}, {"find-all", FindAll}, {"component", Component},
 		{"call", Call}, {"call-static", CallStatic}, {"get", Get}, {"set!", Set},
+		{"key-down?", KeyDown}, {"key-pressed?", KeyPressed}, {"key-released?", KeyReleased},
+		{"key-value", KeyValue}, {"mouse-delta", MouseDelta}, {"print", Print},
 	};
 	for (const FEntry& E : Entries)
 	{
