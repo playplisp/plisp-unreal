@@ -403,9 +403,13 @@ void UPlispSubsystem::StartBench(int32 Count, const FString& ScriptPath)
 	UE_LOG(LogPlisp, Log, TEXT("bench: spawned %d cubes running %s"), Count, *ScriptPath);
 
 	// A fixed camera on the grid, with mouse look and movement off, so a recording stays framed.
-	const FVector Center(400.0 + 30.0 * Side, 0.0, 200.0);
-	const FVector CamPos = Center + FVector(-1400.0 - 40.0 * Side, 0.0, 900.0 + 20.0 * Side);
-	if (ACameraActor* Cam = World->SpawnActor<ACameraActor>(CamPos, (Center - CamPos).Rotation()))
+	// The grid's middle cube, and a camera behind and above it at a distance that fits the grid's width.
+	const double Span = 60.0 * Side;
+	const FVector Center(400.0 + 30.0 * (Side - 1), 60.0 * (Side / 2) - 30.0 * Side, 200.0);
+	// Aiming a little short of the middle lifts the grid to the centre of the frame.
+	const FVector CamPos = Center + FVector(-0.8 * Span, 0.0, 0.6 * Span);
+	const FVector Aim = Center - FVector(0.15 * Span, 0.0, 0.0);
+	if (ACameraActor* Cam = World->SpawnActor<ACameraActor>(CamPos, (Aim - CamPos).Rotation()))
 	{
 		if (APlayerController* PC = World->GetFirstPlayerController())
 		{
