@@ -84,7 +84,7 @@ Unreal's (`EKeys`), in any case, with or without dashes. `(ue/print ...)` writes
 - `PLisp.PIE.StartStop` (editor automation test): places scripted actors in a new level, then starts and stops
   Play 20 times, checking ticks, overlap and hit events, a script that destroys its own actor, the Details-panel
   state, keys, and that nREPL comes back on the same port. `PLisp.Sample.Scene` plays the demo scene and drops a
-  cube. Run both with no window: `tools/run-editor-tests.sh` (on a Mac, before each release).
+  cube. Run both with no window: `tools/run-editor-tests.sh` on a Mac, `tools\run-editor-tests.ps1` on Windows.
 - CI (Linux, every push) tests the p'lisp half against the real library: `tests/prelude_test.c` and
   `tests/scene_test.c`. Releases (`v*` tags) build the Mac and Windows libraries and attach the demo and plugin
   zips.
