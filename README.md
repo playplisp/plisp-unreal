@@ -40,11 +40,35 @@ From a clone instead: build the p'lisp library with
 
 1. Select any actor in the level, click **Add**, and pick **p'lisp Script**.
 2. In the Details panel, set **Script** to a `.plisp` file in the project's `Plisp/` folder.
-3. Optional: set **State** to an EDN map, such as `{:radius 300.0}`. `begin-play` gets it as `state`, so each
-   placed actor can have its own values.
+3. The script's exports appear under **Exports** as typed fields: a slider for a number with bounds, a text box,
+   a check box, a vector, an actor or asset picker. Each placed actor has its own values, and `begin-play` gets
+   them in `state`. Edit them while playing (select the actor in the Outliner during Play) and the running script
+   sees the new value at once. Optional: **State** takes an EDN map, such as `{:label "door"}`, for anything else.
 4. Press Play. Script errors show on screen in red and in the Output Log; the actor waits until you save a fix.
 5. Connect Calva to the port in `.nrepl-port` (7888). Each Play starts a fresh p'lisp instance, so reconnect
    after you stop and start Play.
+
+## Exports and signals
+
+```clojure
+(def ^{:export [:double {:min 0 :max 30}]} radius 10.0)  ; a slider from 0 to 30
+(def ^:export lives 3)                                   ; an integer, typed from the default
+(def ^{:export [:enum :red :blue]} team :red)            ; one of the names
+(def ^{:export [:engine/node "Actor"]} target nil)       ; an actor in the level
+
+(ue/defsignal :scored [:points [:int] :by [:engine/node "Actor"]])
+(defn on-begin-overlap [self state other]
+  (ue/emit self :scored (:lives state) other)            ; Blueprint: On p'lisp Signal on the component
+  state)
+```
+
+The value of an export lives in each actor's state under its keyword (`(:radius state)`); the `def` holds the
+default. The editor reads exports from the file without running it, and a saved file updates the fields: values
+you changed stay, the rest follow the new defaults. Schemas: `docs/design/data-schemas.md` in the p'lisp repo.
+In Blueprint, bind **On p'lisp Signal** and read its arguments with the **p'lisp|Signal** functions.
+
+**The editor's own REPL.** With no Play running, connect to port 7889: that instance acts on the level open in
+the editor, for example `(count (ue/find-all "StaticMeshActor"))`. Play has its own instance on 7888.
 
 ## Functions a script can define
 
