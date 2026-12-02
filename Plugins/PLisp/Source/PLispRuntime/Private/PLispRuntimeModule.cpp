@@ -23,6 +23,8 @@ public:
 		const FString Path = FPaths::Combine(Base, TEXT("Binaries/ThirdParty/PLispLib/Win64/plisp_capi.dll"));
 #elif PLATFORM_MAC
 		const FString Path = FPaths::Combine(Base, TEXT("Binaries/ThirdParty/PLispLib/Mac/libplisp_capi.dylib"));
+#elif PLATFORM_LINUX
+		const FString Path = FPaths::Combine(Base, TEXT("Binaries/ThirdParty/PLispLib/Linux/libplisp_capi.so"));
 #else
 		const FString Path;
 #endif

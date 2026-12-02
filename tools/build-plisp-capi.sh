@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the p'lisp C library (plisp-capi) and put it where the plugin's PLispLib module looks.
-#   PLISP_SRC=<checkout of playplisp/plisp or the calculator repo> tools/build-plisp-capi.sh [mac|win64]
-# mac: a universal (arm64 + x86_64) dylib, on a Mac. win64: cross-built on Linux with cargo-xwin.
+#   PLISP_SRC=<checkout of playplisp/plisp or the calculator repo> tools/build-plisp-capi.sh [mac|win64|linux]
+# mac: a universal (arm64 + x86_64) dylib, on a Mac. win64: cross-built on Linux with cargo-xwin. linux: x86_64, on Linux.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 src="${PLISP_SRC:?set PLISP_SRC to a plisp checkout}"
@@ -28,6 +28,11 @@ case "$target" in
     cp "$src/target/x86_64-pc-windows-msvc/release/plisp_capi.dll" \
        "$src/target/x86_64-pc-windows-msvc/release/plisp_capi.dll.lib" "$out/Win64/"
     ;;
-  *) echo "usage: $0 [mac|win64]" >&2; exit 2 ;;
+  linux)
+    (cd "$src" && cargo build --release -p plisp-capi --target x86_64-unknown-linux-gnu)
+    mkdir -p "$out/Linux"
+    cp "$src/target/x86_64-unknown-linux-gnu/release/libplisp_capi.so" "$out/Linux/"
+    ;;
+  *) echo "usage: $0 [mac|win64|linux]" >&2; exit 2 ;;
 esac
 ls -l "$out"/*
