@@ -207,6 +207,9 @@ bool UPlispSubsystem::LoadScript(const FString& AbsPath, FString& OutNs)
 	OutNs = M.GetCaptureGroup(1);
 	if (!Eval(Src, nullptr, false))
 	{
+		FString Rel = AbsPath;
+		FPaths::MakePathRelativeTo(Rel, *FPaths::ProjectDir());
+		Say(FString::Printf(TEXT("%s did not load (error above); its actors wait until you save a fix"), *Rel), true);
 		return false;
 	}
 	Scripts.Add(AbsPath, {OutNs, Stamp, true, true});
