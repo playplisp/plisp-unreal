@@ -192,6 +192,8 @@ jobs:
           - **plisp-unreal-demo-$VERSION.zip**: the sample project. Unzip, open PlispTracer.uproject, press Play. Steps in GETTING-STARTED.md.
           - **plisp-unreal-plugin-$VERSION.zip**: the plugin, for your own C++ project.
 
+          **Mac:** the library is not notarized yet. Before you open the project, run `xattr -dr com.apple.quarantine <unzipped folder>` in Terminal, or macOS blocks the library (GETTING-STARTED.md, step 1).
+
           Tested on Unreal Engine 5.8 on macOS (Apple silicon). The Windows library is cross-built and untested: if you try it, please open an issue with what happened. Known limits are in LIMITS.md.
           NOTES
           # --target makes the tag on this commit when it does not exist yet (a run started by hand).
