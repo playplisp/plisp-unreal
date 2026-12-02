@@ -12,6 +12,10 @@ Download the demo from [Releases](https://github.com/playplisp/plisp-unreal/rele
 `PlispTracer.uproject`, press Play, and follow [GETTING-STARTED.md](GETTING-STARTED.md): five minutes from unzip
 to changing a running game from VS Code.
 
+**Your own project, no compiler:** the releases also carry the plugin prebuilt for Unreal 5.8 on Windows and
+Mac. Unzip it into your project's `Plugins` folder; it works in Blueprint-only projects
+([GETTING-STARTED.md](GETTING-STARTED.md#6-your-own-project)).
+
 From a clone instead: build the p'lisp library with
 `PLISP_SRC=<a playplisp/plisp checkout> tools/build-plisp-capi.sh mac` (needs Rust), then open the project.
 
@@ -111,7 +115,8 @@ Unreal's (`EKeys`), in any case, with or without dashes. `(ue/print ...)` writes
   cube. Run both with no window: `tools/run-editor-tests.sh` on a Mac, `tools\run-editor-tests.ps1` on Windows.
 - CI (Linux, every push) tests the p'lisp half against the real library: `tests/prelude_test.c` and
   `tests/scene_test.c`. Releases (`v*` tags) build the Mac and Windows libraries and attach the demo and plugin
-  zips.
+  zips. The prebuilt plugins (`plisp-plugin-<platform>-5.8.zip`) are built with Unreal's BuildPlugin and tested
+  in a Blueprint-only project before they are attached.
 
 MIT licence. The bundled p'lisp library and its Rust dependencies: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
