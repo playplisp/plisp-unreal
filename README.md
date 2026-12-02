@@ -91,3 +91,7 @@ Unreal's (`EKeys`), in any case, with or without dashes. `(ue/print ...)` writes
 
 MIT licence. The bundled p'lisp library and its Rust dependencies: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
+
+## Support p'lisp
+
+If p'lisp is useful to you, you can support it on Ko-fi: https://ko-fi.com/playplisp
