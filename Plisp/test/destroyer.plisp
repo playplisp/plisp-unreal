@@ -1,0 +1,17 @@
+;; Test: destroys its own actor from inside tick. Its end-play must still run.
+(ns test.destroyer
+  (:require [plisp.unreal :as ue]))
+
+(def ended (atom []))
+
+(defn begin-play [self state]
+  (assoc state :t 0.0))
+
+(defn tick [self state dt]
+  (let [t (+ (:t state) dt)]
+    (when (> t 0.5)
+      (ue/destroy self))
+    (assoc state :t t)))
+
+(defn end-play [self state reason]
+  (swap! ended conj reason))

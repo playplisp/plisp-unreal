@@ -1,0 +1,14 @@
+;; Spins its actor about the vertical axis. A small example of ue/call reaching a Blueprint function
+;; (SetActorRotation) on the script's own actor.
+(ns demo.spinner
+  (:require [plisp.unreal :as ue]))
+
+(def degrees-per-second 90.0)
+
+(defn begin-play [self state]
+  (assoc state :t 0.0))
+
+(defn tick [self state dt]
+  (let [t (+ (:t state) dt)]
+    (ue/call self :set-actor-rotation {:pitch 0.0 :yaw (* degrees-per-second t) :roll 0.0} false)
+    (assoc state :t t)))

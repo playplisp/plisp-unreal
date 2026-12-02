@@ -1,0 +1,11 @@
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+.vs/
+*.xcworkspace
+*.sln
+.nrepl-port
+Plugins/PLisp/Binaries/*
+!Plugins/PLisp/Binaries/ThirdParty/
+Plugins/PLisp/Intermediate/

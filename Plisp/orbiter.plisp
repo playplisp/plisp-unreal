@@ -1,0 +1,16 @@
+;; The Orbit demo (unreal-scripting.md §15). Press Play, connect Calva to the running game, then change the
+;; radius or the speed and evaluate `tick`: every cube changes at once, and keeps its place.
+(ns demo.orbiter
+  (:require [plisp.unreal :as ue]))
+
+(def radius 30.0)
+(def speed 1.5)
+
+(defn begin-play [self state]
+  (assoc state :origin (ue/location self) :t (* 0.1 (:ue/id self))))
+
+(defn tick [self state dt]
+  (let [t (+ (:t state) (* speed dt))
+        [x y z] (:origin state)]
+    (ue/set-location! self [(+ x (* radius (ue/cos t))) (+ y (* radius (ue/sin t))) z])
+    (assoc state :t t)))

@@ -1,0 +1,41 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # The p'lisp runtime the plugin is built and tested against.
+  PLISP_REF: de20987f8d8f70a673b2f19dc7887b7c7df917af
+
+jobs:
+  # Unreal does not run on GitHub's runners, so CI tests the p'lisp half with no engine: the prelude, events,
+  # hot reload and nREPL (tests/prelude_test.c) and the sample scene (tests/scene_test.c), against the real
+  # C library. The editor tests (tools/run-editor-tests.sh) run on a Mac before each release.
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: playplisp/plisp
+          ref: ${{ env.PLISP_REF }}
+          path: plisp
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: plisp
+      - name: Headers match the runtime
+        run: |
+          diff plisp/plisp-embed/include/plisp.h Plugins/PLisp/Source/PLispLib/include/plisp.h
+          diff plisp/plisp-capi/include/plisp_nrepl.h Plugins/PLisp/Source/PLispLib/include/plisp_nrepl.h
+      - name: Prelude and scene tests against the C library
+        run: PLISP_SRC="$PWD/plisp" tools/test-prelude.sh 200
+      - name: Licence check of the bundled library
+        run: python3 tools/third-party-notices.py plisp x86_64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin > /dev/null

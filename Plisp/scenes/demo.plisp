@@ -1,0 +1,51 @@
+;; The sample scene. Project Settings > Plugins > p'lisp > Startup Script runs this file when you press Play.
+;; It builds the whole demo from code: a camera, 200 cubes that orbit (Plisp/orbiter.plisp), and a gate that
+;; counts what passes through it (Plisp/events.plisp), and a big cube that spins (Plisp/spinner.plisp). Press
+;; Space to drop a cube into the field.
+;;
+;; While it runs, connect Calva to the port in .nrepl-port and try the steps in GETTING-STARTED.md.
+(ns demo.scene
+  (:require [plisp.unreal :as ue]))
+
+(def cube "/Engine/BasicShapes/Cube")
+(def columns 20)
+(def rows 10)
+(def spacing 60.0)
+(def height 300.0)
+
+(defn grid-position [i]
+  [(+ 200.0 (* spacing (quot i columns)))
+   (- (* spacing (rem i columns)) (* spacing 0.5 (dec columns)))
+   height])
+
+(defn place-camera []
+  (let [cam (ue/spawn "CameraActor" [-490.0 0.0 1020.0] {:rotation [-42.0 0.0 0.0]})
+        pc (ue/player)]
+    (when pc
+      (ue/call pc :set-view-target-with-blend cam 0.0)
+      (ue/call pc :set-ignore-look-input true)
+      (ue/call pc :set-ignore-move-input true))
+    cam))
+
+(defn begin-play [self state]
+  (place-camera)
+  (dotimes [i (* columns rows)]
+    (ue/spawn "StaticMeshActor" (grid-position i)
+              {:mesh cube :scale 0.25 :script "Plisp/orbiter.plisp"}))
+  (ue/spawn "TriggerBox" [470.0 0.0 120.0]
+            {:scale [6.0 9.0 1.0] :script "Plisp/events.plisp" :state {:label "gate"}})
+  (ue/spawn "StaticMeshActor" [1000.0 0.0 650.0]
+            {:mesh cube :scale 1.0 :script "Plisp/spinner.plisp"})
+  (ue/print "p'lisp demo: press Space to drop a cube")
+  (assoc state :drops 0))
+
+(defn drop-cube! [n]
+  (ue/spawn "StaticMeshActor" [470.0 (* 120.0 (- (rem n 7) 3)) 900.0]
+            {:mesh cube :scale 0.4 :physics true :overlaps true
+             :script "Plisp/events.plisp" :state {:label "drop"}}))
+
+(defn tick [self state dt]
+  (if (ue/key-pressed? :space-bar)
+    (do (drop-cube! (:drops state))
+        (update state :drops inc))
+    state))

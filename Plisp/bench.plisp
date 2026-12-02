@@ -1,0 +1,12 @@
+;; Tracer question 2: each cube reads its location, adds a velocity and writes it back, every frame.
+(ns tracer.bench
+  (:require [plisp.unreal :as ue]))
+
+(defn begin-play [self state]
+  (assoc state :v [0.0 0.0 30.0] :t 0.0))
+
+(defn tick [self state dt]
+  (let [t (+ (:t state) dt)
+        v (if (> (mod t 4.0) 2.0) [0.0 0.0 -30.0] [0.0 0.0 30.0])]
+    (ue/set-location! self (ue/v+ (ue/location self) (ue/v* v dt)))
+    (assoc state :t t :v v)))

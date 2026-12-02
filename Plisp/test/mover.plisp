@@ -1,0 +1,11 @@
+;; Test: slides back and forth through the gate at x = 3000 (where the test places it).
+(ns test.mover
+  (:require [plisp.unreal :as ue]))
+
+(defn begin-play [self state]
+  (assoc state :t 0.0 :ticks 0))
+
+(defn tick [self state dt]
+  (let [t (+ (:t state) dt)]
+    (ue/set-location! self [(+ 3000 (* 400 (ue/sin (* 3 t)))) 0.0 100.0])
+    (assoc state :t t :ticks (inc (:ticks state)))))
