@@ -25,6 +25,13 @@ and live tuning, not for thousands of actors each frame. A faster runtime is pla
   editor reconnects. State in `def`s does not survive Stop.
 - nREPL listens on 127.0.0.1 only (port 7888, or a free port when 7888 is taken), in the editor's Play and in
   Development builds. Shipping builds have no nREPL.
+- `ue/call`, `ue/get` and `ue/set!` reach every reflected function and property by name, including ones that
+  Blueprint cannot see or may only read. That is handy for live work and easy to misuse; prefer what Blueprint
+  exposes. `ue/call-static` runs static functions only.
+- A function you add over nREPL that the script did not have before (a new `end-play` or `on-hit`) starts
+  working when you save the file. Changes to existing functions take effect at once.
+- nREPL has no password, because it listens on this computer only, but any program on the computer can use it.
+  Never give players a Development build; ship Shipping builds, which have no nREPL.
 - A Blueprint or C++ function that a script calls cannot call back into p'lisp (Call Script) during that call.
   Engine events that happen during a script call (an overlap a move starts, a destroyed actor's `end-play`) are
   queued and run right after it.

@@ -23,6 +23,14 @@ public:
 		const FString Path;
 #endif
 		GPlispLib = Path.IsEmpty() ? nullptr : FPlatformProcess::GetDllHandle(*Path);
+#if PLATFORM_WINDOWS
+		if (!GPlispLib)
+		{
+			// A packaged game stages the DLL next to its executable (PLispLib.Build.cs RuntimeDependencies).
+			const FString Staged = FPaths::Combine(FPlatformProcess::GetModulesDirectory(), TEXT("plisp_capi.dll"));
+			GPlispLib = FPlatformProcess::GetDllHandle(*Staged);
+		}
+#endif
 		if (GPlispLib)
 		{
 			UE_LOG(LogPlisp, Log, TEXT("p'lisp library loaded from %s"), *Path);

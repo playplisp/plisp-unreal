@@ -395,6 +395,9 @@ static bool FromPlispProp(UPlispSubsystem* Sub, FProperty* Prop, void* Ptr, plis
 	}
 	if (CastField<FStrProperty>(Prop) || CastField<FNameProperty>(Prop) || CastField<FTextProperty>(Prop))
 	{
+		plisp_kind K = PLISP_K_NIL;
+		plisp_kind_of(P, V, &K);
+		if (K != PLISP_K_STRING && K != PLISP_K_KEYWORD && K != PLISP_K_SYMBOL) { Err = TEXT("a string"); return false; }
 		const FString S = ToName(P, V);
 		if (FStrProperty* Sp = CastField<FStrProperty>(Prop)) Sp->SetPropertyValue(Ptr, S);
 		else if (FNameProperty* Np = CastField<FNameProperty>(Prop)) Np->SetPropertyValue(Ptr, FName(*S));
@@ -404,6 +407,9 @@ static bool FromPlispProp(UPlispSubsystem* Sub, FProperty* Prop, void* Ptr, plis
 	if (FObjectPropertyBase* O = CastField<FObjectPropertyBase>(Prop))
 	{
 		UObject* Obj = ToObject(Sub, V);
+		plisp_kind K = PLISP_K_NIL;
+		plisp_kind_of(P, V, &K);
+		if (K != PLISP_K_NIL && K != PLISP_K_MAP) { Err = FString::Printf(TEXT("a %s or nil"), *O->PropertyClass->GetName()); return false; }
 		if (Obj && !Obj->IsA(O->PropertyClass)) { Err = FString::Printf(TEXT("a %s"), *O->PropertyClass->GetName()); return false; }
 		O->SetObjectPropertyValue(Ptr, Obj);
 		return true;
@@ -598,10 +604,21 @@ static APlayerController* PlayerFor(UPlispSubsystem* Sub, plisp* P, const plisp_
 	return W ? UGameplayStatics::GetPlayerController(W, static_cast<int32>(Index)) : nullptr;
 }
 
+/** A key by name, ignoring case, dashes and underscores: :space-bar, "SpaceBar", :gamepad-left-x, "Gamepad_LeftX". */
 static bool KeyOf(plisp* P, plisp_val V, FKey& Out)
 {
-	FString Name = ToName(P, V).Replace(TEXT("-"), TEXT(""));
-	Out = FKey(FName(*Name));
+	static TMap<FString, FKey> ByName;
+	if (ByName.Num() == 0)
+	{
+		TArray<FKey> All;
+		EKeys::GetAllKeys(All);
+		for (const FKey& K : All)
+		{
+			ByName.Add(Norm(K.GetFName().ToString()), K);
+		}
+	}
+	const FKey* Found = ByName.Find(Norm(ToName(P, V)));
+	Out = Found ? *Found : FKey();
 	return Out.IsValid();
 }
 
@@ -815,6 +832,9 @@ PLISP_HOST(CallStatic)
 	const FString Name = ToName(P, Args[1]);
 	UFunction* F = FindFunctionNamed(C, Name);
 	if (!F) return Fail(P, FString::Printf(TEXT("call-static: %s has no function %s"), *C->GetName(), *Name));
+	// An instance function would run on the class default object, which outlives Play and shapes every spawn.
+	if (!F->HasAnyFunctionFlags(FUNC_Static))
+		return Fail(P, FString::Printf(TEXT("call-static: %s.%s is not static; call it on an object with ue/call"), *C->GetName(), *Name));
 	return Invoke(SUB, C->GetDefaultObject(), F, Args + 2, N - 2, Out);
 }
 

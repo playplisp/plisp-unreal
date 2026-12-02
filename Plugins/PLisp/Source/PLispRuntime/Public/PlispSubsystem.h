@@ -122,7 +122,13 @@ private:
 	TMap<TWeakObjectPtr<UObject>, int64> Ids;
 	int64 NextId = 1;
 
-	struct FScript { FString Ns; FDateTime Stamp; };
+	/** bOk false: the last load failed; components that use it wait in Waiting until a save loads it. */
+	struct FScript { FString Ns; FDateTime Stamp; bool bOk = false; bool bEverOk = false; };
+	TMap<FString, TArray<TWeakObjectPtr<UPlispComponent>>> Waiting; // absolute path -> components
+	bool bWroteNreplPort = false;
+	/** CallScript from Blueprint: args are read as EDN data, never evaluated. */
+	friend class UPlispComponent;
+	void CallScript(UPlispComponent* Component, const FString& Function, const FString& ArgsEdn);
 	TMap<FString, FScript> Scripts;        // absolute path -> namespace, last load time
 	TMap<int64, FString> ComponentNs;      // component id -> namespace
 	TMap<int64, TWeakObjectPtr<UPlispComponent>> Components;

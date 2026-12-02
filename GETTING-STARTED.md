@@ -44,10 +44,16 @@ Open `Plisp/orbiter.plisp`. Each step: edit, then put the cursor in the form and
    keeps its place in its orbit: the state lives on.
 2. In `tick`, replace the `z` in the `set-location!` vector with `(+ z (* 80 (ue/sin (* 2 t))))` and evaluate the
    `defn`. The swirl bobs.
-3. Add this at the end of the file and evaluate it:
-   `(dotimes [i 20] (ue/spawn "StaticMeshActor" [(+ 640 (* 120 (rem i 4))) (+ -270 (* 120 (quot i 4))) 900] {:mesh "/Engine/BasicShapes/Cube" :scale 0.4 :physics true}))`
+3. Add this at the end of the file, inside a `comment` block so a save or the next Play never runs it, and
+   evaluate the inner form:
+   ```clojure
+   (comment
+     (dotimes [i 20] (ue/spawn "StaticMeshActor" [(+ 640 (* 120 (rem i 4))) (+ -270 (* 120 (quot i 4))) 900] {:mesh "/Engine/BasicShapes/Cube" :scale 0.4 :physics true})))
+   ```
    Cubes rain onto the swirl.
-4. Save the file. The plugin reloads saved scripts on its own, so a save does what an evaluation does.
+4. Save the file. The plugin reloads saved scripts on its own. A save is also how a new function reaches the
+   actors: `tick` changes take effect at once, but an event function you add (such as `on-hit`) starts working
+   after the save.
 
 Stop Play to reset everything. The files keep your edits.
 

@@ -46,14 +46,10 @@ void UPlispComponent::EndPlay(const EEndPlayReason::Type Reason)
 
 void UPlispComponent::CallScript(const FString& Function, const FString& ArgsEdn)
 {
-	UPlispSubsystem* Sub = SubsystemFor(this);
-	if (!Sub || PlispId == 0)
+	if (UPlispSubsystem* Sub = SubsystemFor(this))
 	{
-		return;
+		Sub->CallScript(this, Function, ArgsEdn);
 	}
-	const FString Edn = ArgsEdn.IsEmpty() ? TEXT("[]") : ArgsEdn;
-	Sub->Eval(FString::Printf(TEXT("(plisp.unreal.rt/log-errors (plisp.unreal.rt/run %lld \"%s\" %s))"),
-		PlispId, *Function.ReplaceCharWithEscapedChar(), *Edn));
 }
 
 void UPlispComponent::BindEvents(bool bBeginOverlap, bool bEndOverlap, bool bHit)

@@ -28,7 +28,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "p'lisp", meta = (MultiLine = true))
 	FString State;
 
-	/** Call a function of this component's namespace with (self state & args); args as EDN text. */
+	/** Call a function of this component's namespace with (self state & args). Args: an EDN vector, read as data. */
 	UFUNCTION(BlueprintCallable, Category = "p'lisp")
 	void CallScript(const FString& Function, const FString& ArgsEdn);
 

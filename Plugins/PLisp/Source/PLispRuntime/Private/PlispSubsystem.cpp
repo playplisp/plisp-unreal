@@ -107,6 +107,7 @@ void UPlispSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		UE_LOG(LogPlisp, Log, TEXT("nREPL listening on 127.0.0.1:%d"), Port);
 		if (Port == PlayPort)
 		{
+			bWroteNreplPort = true;
 			FFileHelper::SaveStringToFile(FString::FromInt(Port), *FPaths::Combine(FPaths::ProjectDir(), TEXT(".nrepl-port")));
 		}
 	}
@@ -126,6 +127,10 @@ void UPlispSubsystem::Deinitialize()
 	Flush(); // end-play of actors removed while p'lisp was busy
 	plisp_nrepl_stop(Repl);
 	Repl = nullptr;
+	if (bWroteNreplPort) // so an editor never finds a port nobody listens on
+	{
+		IFileManager::Get().Delete(*FPaths::Combine(FPaths::ProjectDir(), TEXT(".nrepl-port")));
+	}
 	plisp_free(P);
 	P = nullptr;
 	Objects.Empty();
@@ -134,6 +139,7 @@ void UPlispSubsystem::Deinitialize()
 	ComponentNs.Empty();
 	Components.Empty();
 	Pending.Empty();
+	Waiting.Empty();
 	Super::Deinitialize();
 }
 
@@ -176,31 +182,34 @@ bool UPlispSubsystem::Eval(const FString& Source, FString* OutEdn, bool bFlush)
 bool UPlispSubsystem::LoadScript(const FString& AbsPath, FString& OutNs)
 {
 	const FDateTime Stamp = IFileManager::Get().GetTimeStamp(*AbsPath);
-	if (const FScript* Known = Scripts.Find(AbsPath); Known && Known->Stamp >= Stamp)
+	const FScript* Known = Scripts.Find(AbsPath);
+	if (Known && Known->Stamp >= Stamp)
 	{
 		OutNs = Known->Ns;
-		return true;
+		return Known->bOk;
 	}
+	const bool bReload = Known && Known->bEverOk; // loaded before: tell the runtime, rebind events
+	// Recorded before evaluating, so a failure waits for the file to change instead of retrying every check.
+	Scripts.Add(AbsPath, {Known ? Known->Ns : FString(), Stamp, false, bReload});
+
 	FString Src;
 	if (!FFileHelper::LoadFileToString(Src, *AbsPath))
 	{
-		UE_LOG(LogPlisp, Error, TEXT("Cannot read %s"), *AbsPath);
+		Say(FString::Printf(TEXT("cannot read %s"), *AbsPath), true);
 		return false;
 	}
 	FRegexMatcher M(FRegexPattern(TEXT("\\(ns\\s+([^\\s\\)]+)")), Src);
 	if (!M.FindNext())
 	{
-		UE_LOG(LogPlisp, Error, TEXT("%s has no (ns ...) form"), *AbsPath);
+		Say(FString::Printf(TEXT("%s has no (ns ...) form"), *AbsPath), true);
 		return false;
 	}
 	OutNs = M.GetCaptureGroup(1);
 	if (!Eval(Src, nullptr, false))
 	{
-		Scripts.Add(AbsPath, {OutNs, Stamp}); // do not retry until the file changes again
 		return false;
 	}
-	const bool bReload = Scripts.Contains(AbsPath);
-	Scripts.Add(AbsPath, {OutNs, Stamp});
+	Scripts.Add(AbsPath, {OutNs, Stamp, true, true});
 	if (bReload)
 	{
 		Eval(FString::Printf(TEXT("(plisp.unreal.rt/reloaded! \"%s\")"), *OutNs), nullptr, false);
@@ -216,6 +225,18 @@ bool UPlispSubsystem::LoadScript(const FString& AbsPath, FString& OutNs)
 				}
 			}
 		}
+	}
+	// Components that could not attach while this file was broken attach now (at the next flush).
+	if (TArray<TWeakObjectPtr<UPlispComponent>>* W = Waiting.Find(AbsPath))
+	{
+		for (const TWeakObjectPtr<UPlispComponent>& C : *W)
+		{
+			if (C.IsValid())
+			{
+				Pending.Add({EOp::Attach, C});
+			}
+		}
+		Waiting.Remove(AbsPath);
 	}
 	return true;
 }
@@ -317,6 +338,10 @@ void UPlispSubsystem::Detach(UPlispComponent* Component, const TCHAR* Reason)
 	{
 		// Never attached, or its attach is still queued: drop that, so it neither begins nor ends.
 		Pending.RemoveAll([Component](const FOp& Op) { return Op.Kind == EOp::Attach && Op.Component.Get() == Component; });
+		for (TPair<FString, TArray<TWeakObjectPtr<UPlispComponent>>>& W : Waiting)
+		{
+			W.Value.Remove(Component);
+		}
 		return;
 	}
 	const int64 Id = Component->PlispId;
@@ -392,6 +417,7 @@ void UPlispSubsystem::AttachNow(UPlispComponent* Component)
 	FString Ns;
 	if (!LoadScript(Abs, Ns))
 	{
+		Waiting.FindOrAdd(Abs).AddUnique(Component); // attaches when a save fixes the file
 		return;
 	}
 	Component->PlispId = IdOf(Component);
@@ -623,6 +649,48 @@ void UPlispSubsystem::Tick(float DeltaTime)
 		QuitAt = 0;
 		FPlatformMisc::RequestExit(false);
 	}
+}
+
+void UPlispSubsystem::CallScript(UPlispComponent* Component, const FString& Function, const FString& ArgsEdn)
+{
+	if (!P || Component->PlispId == 0)
+	{
+		return;
+	}
+	if (Busy())
+	{
+		Say(TEXT("Call Script cannot run from inside a p'lisp call yet"), true);
+		return;
+	}
+	{
+		FDepth In(Depth);
+		const plisp_frame F = plisp_frame_push(P);
+		plisp_val Args[3] = {PLISP_NIL, Plisp::Str(P, Function), PLISP_NIL};
+		plisp_int(P, Component->PlispId, &Args[0]);
+		const FString Edn = ArgsEdn.TrimStartAndEnd().IsEmpty() ? FString(TEXT("[]")) : ArgsEdn;
+		const FTCHARToUTF8 Utf8(*Edn);
+		plisp_kind K = PLISP_K_NIL;
+		if (plisp_read_edn(P, Utf8.Get(), Utf8.Length(), &Args[2]) != PLISP_OK
+			|| plisp_kind_of(P, Args[2], &K) != PLISP_OK || K != PLISP_K_VECTOR)
+		{
+			Say(FString::Printf(TEXT("Call Script %s: args should be an EDN vector such as [1 \"two\" :three], not %s"),
+				*Function, *ArgsEdn), true);
+		}
+		else
+		{
+			plisp_val Out = PLISP_NIL;
+			if (plisp_call(P, RunFn, Args, 3, &Out) != PLISP_OK)
+			{
+				Say(ErrorText(), true);
+			}
+			else if (Out != PLISP_NIL)
+			{
+				Say(Plisp::ToDisplay(P, Out), true);
+			}
+		}
+		plisp_frame_pop(P, F);
+	}
+	Flush();
 }
 
 void UPlispSubsystem::StartScene()

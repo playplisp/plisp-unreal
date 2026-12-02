@@ -16,6 +16,25 @@ env:
   PLISP_REF: de20987f8d8f70a673b2f19dc7887b7c7df917af
 
 jobs:
+  # The same checks as ci.yml, on the pinned runtime, so a release never ships an untested pair.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: playplisp/plisp
+          ref: ${{ env.PLISP_REF }}
+          path: plisp
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Headers match the runtime
+        run: |
+          diff plisp/plisp-embed/include/plisp.h Plugins/PLisp/Source/PLispLib/include/plisp.h
+          diff plisp/plisp-capi/include/plisp_nrepl.h Plugins/PLisp/Source/PLispLib/include/plisp_nrepl.h
+      - name: Prelude and scene tests against the C library
+        run: PLISP_SRC="$PWD/plisp" tools/test-prelude.sh 200
+
   win64:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -34,7 +53,7 @@ jobs:
       - name: Cross-build plisp_capi.dll with cargo-xwin
         working-directory: plisp
         run: |
-          cargo install cargo-xwin --locked
+          cargo install cargo-xwin --version 0.24.2 --locked
           cargo xwin build --release -p plisp-capi --target x86_64-pc-windows-msvc
           mkdir -p ../out/Win64
           cp target/x86_64-pc-windows-msvc/release/plisp_capi.dll target/x86_64-pc-windows-msvc/release/plisp_capi.dll.lib ../out/Win64/
@@ -74,7 +93,7 @@ jobs:
           path: out
 
   package:
-    needs: [win64, mac]
+    needs: [test, win64, mac]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
