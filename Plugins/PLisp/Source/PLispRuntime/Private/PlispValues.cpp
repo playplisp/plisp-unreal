@@ -11,6 +11,8 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
+#include "Components/PrimitiveComponent.h"
+#include "PlispComponent.h"
 #include "PlispSubsystem.h"
 #include "UObject/UObjectIterator.h"
 
@@ -645,6 +647,100 @@ PLISP_HOST(Print)
 	return PLISP_OK;
 }
 
+// ---- Spawning (§9) -------------------------------------------------------------------------------------
+
+static plisp_val Opt(plisp* P, plisp_val Map, const char* Key)
+{
+	plisp_val V = PLISP_NIL;
+	plisp_kind K = PLISP_K_NIL;
+	if (Map != PLISP_NIL && plisp_kind_of(P, Map, &K) == PLISP_OK && K == PLISP_K_MAP)
+	{
+		plisp_get(P, Map, Kw(P, Key), &V);
+	}
+	return V;
+}
+
+/**
+ * (ue/spawn class [x y z] opts): any actor class by name ("StaticMeshActor", "CameraActor", "PointLight", a
+ * Blueprint path). opts: :rotation [pitch yaw roll], :scale n or [x y z], :mesh "/Engine/BasicShapes/Cube",
+ * :physics true, :script "Plisp/x.plisp", :state {...}. With :script the new actor runs that script; its
+ * begin-play runs as soon as the current call into p'lisp returns.
+ */
+PLISP_HOST(Spawn)
+{
+	UWorld* W = SUB->GetWorld();
+	UClass* C = N >= 1 ? FindClassNamed(ToName(P, Args[0])) : nullptr;
+	if (!W || !C || !C->IsChildOf(AActor::StaticClass()))
+		return Fail(P, TEXT("spawn: expected an actor class name such as \"StaticMeshActor\""));
+	double Xs[3] = {0, 0, 0};
+	size_t Got = 0;
+	if (N >= 2 && Args[1] != PLISP_NIL && (!ReadDoubles(P, Args[1], Xs, 3, &Got) || Got != 3))
+		return Fail(P, TEXT("spawn: expected [x y z]"));
+	const plisp_val Opts = N >= 3 ? Args[2] : PLISP_NIL;
+
+	FRotator Rot = FRotator::ZeroRotator;
+	if (plisp_val R = Opt(P, Opts, "rotation"); R != PLISP_NIL)
+	{
+		double Rs[3];
+		if (!ReadDoubles(P, R, Rs, 3, &Got) || Got != 3) return Fail(P, TEXT("spawn: :rotation should be [pitch yaw roll]"));
+		Rot = FRotator(Rs[0], Rs[1], Rs[2]);
+	}
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AActor* A = W->SpawnActor<AActor>(C, FVector(Xs[0], Xs[1], Xs[2]), Rot, Params);
+	if (!A) return PLISP_OK;
+
+	if (plisp_val M = Opt(P, Opts, "mesh"); M != PLISP_NIL)
+	{
+		AStaticMeshActor* S = Cast<AStaticMeshActor>(A);
+		const FString Path = ToName(P, M);
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path);
+		if (!S || !Mesh)
+		{
+			A->Destroy();
+			return Fail(P, FString::Printf(TEXT("spawn: :mesh needs a StaticMeshActor and a mesh path (%s)"), *Path));
+		}
+		S->SetMobility(EComponentMobility::Movable);
+		S->GetStaticMeshComponent()->SetStaticMesh(Mesh);
+	}
+	if (plisp_val Sc = Opt(P, Opts, "scale"); Sc != PLISP_NIL)
+	{
+		double K = 1, Ks[3];
+		if (ReadDouble(P, Sc, &K)) A->SetActorScale3D(FVector(K));
+		else if (ReadDoubles(P, Sc, Ks, 3, &Got) && Got == 3) A->SetActorScale3D(FVector(Ks[0], Ks[1], Ks[2]));
+		else return Fail(P, TEXT("spawn: :scale should be a number or [x y z]"));
+	}
+	if (plisp_val Ph = Opt(P, Opts, "physics"); Ph != PLISP_NIL)
+	{
+		bool bPhys = false;
+		plisp_to_bool(P, Ph, &bPhys);
+		if (UPrimitiveComponent* Root = Cast<UPrimitiveComponent>(A->GetRootComponent()))
+		{
+			Root->SetMobility(EComponentMobility::Movable);
+			Root->SetSimulatePhysics(bPhys);
+		}
+	}
+	if (plisp_val Sp = Opt(P, Opts, "script"); Sp != PLISP_NIL)
+	{
+		UPlispComponent* Comp = NewObject<UPlispComponent>(A);
+		Comp->Script.FilePath = ToName(P, Sp);
+		if (plisp_val St = Opt(P, Opts, "state"); St != PLISP_NIL)
+		{
+			Comp->State = ToEdn(P, St);
+		}
+		A->AddInstanceComponent(Comp);
+		Comp->RegisterComponent(); // BeginPlay -> attach, queued until this call returns
+	}
+	*Out = ObjectRef(SUB, A);
+	return PLISP_OK;
+}
+
+PLISP_HOST(Player)
+{
+	*Out = ObjectRef(SUB, PlayerFor(SUB, P, Args, N, 0));
+	return PLISP_OK;
+}
+
 static plisp_status Invoke(UPlispSubsystem* Sub, UObject* Target, UFunction* Func, const plisp_val* Args, size_t N, plisp_val* Out)
 {
 	plisp* P = Sub->Instance();
@@ -741,6 +837,7 @@ void RegisterHostFunctions(plisp* P, UPlispSubsystem* Sub)
 		{"call", Call}, {"call-static", CallStatic}, {"get", Get}, {"set!", Set},
 		{"key-down?", KeyDown}, {"key-pressed?", KeyPressed}, {"key-released?", KeyReleased},
 		{"key-value", KeyValue}, {"mouse-delta", MouseDelta}, {"print", Print},
+		{"spawn", Spawn}, {"player", Player},
 	};
 	for (const FEntry& E : Entries)
 	{

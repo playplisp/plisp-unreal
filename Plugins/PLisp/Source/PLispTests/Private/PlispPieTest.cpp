@@ -17,6 +17,7 @@
 #include "Misc/AutomationTest.h"
 #include "Modules/ModuleManager.h"
 #include "PlispComponent.h"
+#include "PlispSettings.h"
 #include "PlispSubsystem.h"
 #include "Tests/AutomationCommon.h"
 #include "Tests/AutomationEditorCommon.h"
@@ -177,6 +178,7 @@ private:
 		const FString Ended = Ask(TEXT("@test.destroyer/ended"));
 		const FString Labels = Ask(TEXT("(sort (keep (comp :label :state) (vals @plisp.unreal.rt/objects)))"));
 		const int32 Port = Sub->NreplPort();
+		Test->TestEqual(C + TEXT("no p'lisp errors"), Sub->ErrorCount, 0);
 
 		// mover, gate, faller live; the destroyer removed itself.
 		Test->TestEqual(C + TEXT("scripted actors after the destroyer left"), Count, FString(TEXT("3")));
@@ -202,6 +204,7 @@ private:
 
 	bool Finish()
 	{
+		GetMutableDefault<UPlispSettings>()->StartupScript.FilePath = SavedScene;
 		for (const TWeakObjectPtr<AActor>& A : Placed)
 		{
 			if (AActor* Actor = A.Get())
@@ -214,6 +217,9 @@ private:
 
 	FAutomationTestBase* Test;
 	TArray<TWeakObjectPtr<AActor>> Placed;
+public:
+	FString SavedScene;
+private:
 	EPhase Phase = EPhase::Start;
 	int32 Cycle = 0;
 	double Since = 0;
@@ -259,6 +265,10 @@ bool FPlispPieTest::RunTest(const FString& Parameters)
 	AddScript(Destroyer, TEXT("Plisp/test/destroyer.plisp"));
 	Placed.Add(Destroyer);
 
-	ADD_LATENT_AUTOMATION_COMMAND(FPlispPieCycles(this, MoveTemp(Placed)));
+	// The project's startup scene would add its own actors; this test places its own. Finish() puts it back.
+	FPlispPieCycles* Cmd = new FPlispPieCycles(this, MoveTemp(Placed));
+	Cmd->SavedScene = GetDefault<UPlispSettings>()->StartupScript.FilePath;
+	GetMutableDefault<UPlispSettings>()->StartupScript.FilePath.Empty();
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Cmd));
 	return true;
 }

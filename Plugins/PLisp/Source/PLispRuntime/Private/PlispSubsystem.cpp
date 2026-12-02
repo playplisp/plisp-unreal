@@ -15,6 +15,7 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "PlispComponent.h"
+#include "PlispSettings.h"
 #include "PlispValues.h"
 
 static TAutoConsoleVariable<int32> CVarPlispPerActor(
@@ -276,6 +277,7 @@ void UPlispSubsystem::Say(const FString& Line, bool bError)
 {
 	if (bError)
 	{
+		++ErrorCount;
 		UE_LOG(LogPlisp, Error, TEXT("%s"), *Line);
 	}
 	else
@@ -577,6 +579,12 @@ void UPlispSubsystem::Tick(float DeltaTime)
 	UWorld* World = GetWorld();
 	const bool bPlaying = World && World->HasBegunPlay() && !World->IsPaused();
 
+	if (bPlaying && !bSceneStarted)
+	{
+		bSceneStarted = true;
+		StartScene();
+	}
+
 	if (PendingBench > 0 && bPlaying)
 	{
 		StartBench(PendingBench, PendingScript);
@@ -611,6 +619,30 @@ void UPlispSubsystem::Tick(float DeltaTime)
 		QuitAt = 0;
 		FPlatformMisc::RequestExit(false);
 	}
+}
+
+void UPlispSubsystem::StartScene()
+{
+	FString Path = GetDefault<UPlispSettings>()->StartupScript.FilePath;
+	FParse::Value(FCommandLine::Get(), TEXT("PlispScene="), Path);
+	UWorld* World = GetWorld();
+	if (Path.IsEmpty() || !World || PendingBench > 0) // plisp.bench runs on its own
+	{
+		return;
+	}
+	FActorSpawnParameters Params;
+	Params.Name = TEXT("PlispScene");
+	Params.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
+	AActor* Scene = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Params);
+	if (!Scene)
+	{
+		return;
+	}
+	UPlispComponent* C = NewObject<UPlispComponent>(Scene);
+	C->Script.FilePath = Path;
+	Scene->AddInstanceComponent(C);
+	C->RegisterComponent();
+	UE_LOG(LogPlisp, Log, TEXT("scene: %s"), *Path);
 }
 
 void UPlispSubsystem::StartBench(int32 Count, const FString& ScriptPath)

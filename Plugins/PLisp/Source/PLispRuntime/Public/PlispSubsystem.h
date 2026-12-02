@@ -56,6 +56,9 @@ public:
 	/** Show a line on screen in PIE and Development builds (errors in red), and in the log. */
 	void Say(const FString& Line, bool bError);
 
+	/** How many errors this instance has reported (Say with bError), for tests. */
+	int32 ErrorCount = 0;
+
 	/** Id table (§8): one id per object for the life of the instance; weak, so a destroyed object reads nil. */
 	int64 IdOf(UObject* Object);
 	UObject* ObjectOf(int64 Id) const;
@@ -128,4 +131,6 @@ private:
 	int32 PendingBench = 0;
 	FString PendingScript = TEXT("Plisp/bench.plisp");
 	double QuitAt = 0;
+	bool bSceneStarted = false;
+	void StartScene();
 };
