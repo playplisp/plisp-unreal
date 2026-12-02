@@ -27,8 +27,8 @@ xattr -dr com.apple.quarantine ~/Downloads/plisp-unreal-demo-<version>
 1. Double-click `PlispTracer.uproject`. If Unreal asks which engine to use, pick 5.8. It says the modules are
    missing and asks to rebuild them: click **Yes**.
 2. Press **Play**. The demo builds itself from `Plisp/scenes/demo.plisp`: 200 cubes orbit under a fixed camera.
-3. Press **Space**. A cube drops into the field and knocks cubes around. The gate under the field counts what
-   falls through it, and says so on screen.
+3. Press **Space**. A cube drops through the orbiting cubes. The gate under the field counts what falls
+   through it, and says so on screen.
 
 If nothing appears, open **Window > Output Log** and filter on `LogPlisp`. Script errors also show on screen in red.
 
@@ -92,9 +92,17 @@ The README lists every function in `plisp.unreal`.
 
 ## 6. Your own project
 
-Copy `Plugins/PLisp` (or unzip `plisp-unreal-plugin-<version>.zip`) into your project's `Plugins` folder. Your
-project needs at least one C++ class, because Unreal compiles source plugins only in C++ projects; in a Blueprint
-project, add one with **Tools > New C++ Class** first. To build your level from code as the demo does, set
+**No compiler (Blueprint projects too):** download the prebuilt plugin for Unreal 5.8 from the
+[releases page](https://github.com/playplisp/plisp-unreal/releases), `plisp-plugin-win64-5.8.zip` on Windows or
+`plisp-plugin-mac-5.8.zip` on a Mac. Unzip it into your project's `Plugins` folder, so that you have
+`Plugins/PLisp/PLisp.uplugin`, and open the project. On a Mac, clear the download mark first, as in step 1:
+`xattr -dr com.apple.quarantine <your project>/Plugins/PLisp`. Your project needs no Visual Studio, no Xcode and
+no C++ class.
+
+**From source** (any 5.x engine, or to change the plugin): copy `Plugins/PLisp` (or unzip
+`plisp-unreal-plugin-<version>.zip`) into your project's `Plugins` folder. The project needs at least one C++
+class, because Unreal compiles source plugins only in C++ projects; in a Blueprint project, add one with
+**Tools > New C++ Class** first. To build your level from code as the demo does, set
 **Project Settings > Plugins > p'lisp > Startup Script**.
 
 What works and what doesn't yet: [LIMITS.md](LIMITS.md).
