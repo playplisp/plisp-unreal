@@ -663,7 +663,7 @@ static plisp_val Opt(plisp* P, plisp_val Map, const char* Key)
 /**
  * (ue/spawn class [x y z] opts): any actor class by name ("StaticMeshActor", "CameraActor", "PointLight", a
  * Blueprint path). opts: :rotation [pitch yaw roll], :scale n or [x y z], :mesh "/Engine/BasicShapes/Cube",
- * :physics true, :script "Plisp/x.plisp", :state {...}. With :script the new actor runs that script; its
+ * :physics true, :overlaps true (trigger overlap events), :script "Plisp/x.plisp", :state {...}. With :script the new actor runs that script; its
  * begin-play runs as soon as the current call into p'lisp returns.
  */
 PLISP_HOST(Spawn)
@@ -709,6 +709,15 @@ PLISP_HOST(Spawn)
 		if (ReadDouble(P, Sc, &K)) A->SetActorScale3D(FVector(K));
 		else if (ReadDoubles(P, Sc, Ks, 3, &Got) && Got == 3) A->SetActorScale3D(FVector(Ks[0], Ks[1], Ks[2]));
 		else return Fail(P, TEXT("spawn: :scale should be a number or [x y z]"));
+	}
+	if (plisp_val Ov = Opt(P, Opts, "overlaps"); Ov != PLISP_NIL)
+	{
+		bool bOverlaps = false;
+		plisp_to_bool(P, Ov, &bOverlaps);
+		if (UPrimitiveComponent* Root = Cast<UPrimitiveComponent>(A->GetRootComponent()))
+		{
+			Root->SetGenerateOverlapEvents(bOverlaps); // off by default on static mesh actors
+		}
 	}
 	if (plisp_val Ph = Opt(P, Opts, "physics"); Ph != PLISP_NIL)
 	{

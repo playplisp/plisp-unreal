@@ -41,7 +41,7 @@
 
 (defn drop-cube! [n]
   (ue/spawn "StaticMeshActor" [470.0 (* 120.0 (- (rem n 7) 3)) 900.0]
-            {:mesh cube :scale 0.4 :physics true
+            {:mesh cube :scale 0.4 :physics true :overlaps true
              :script "Plisp/events.plisp" :state {:label "drop"}}))
 
 (defn tick [self state dt]

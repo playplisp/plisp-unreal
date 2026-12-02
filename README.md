@@ -72,7 +72,7 @@ Unreal's (`EKeys`), in any case, with or without dashes. `(ue/print ...)` writes
   code: the demo's `Plisp/scenes/demo.plisp` places everything you see.
 - `UPlispComponent` ("p'lisp Script"): runs one namespace on its actor, with its starting state and events.
 - `plisp.unreal`: `location`, `set-location!`, `add-offset!`, `rotation`, `dt`, `time`, `sin`, `cos`, `log`,
-  `spawn` (any actor class, with `:mesh`, `:scale`, `:rotation`, `:physics`, `:script` and `:state`),
+  `spawn` (any actor class, with `:mesh`, `:scale`, `:rotation`, `:physics`, `:overlaps`, `:script` and `:state`),
   `spawn-mesh`, `destroy`, `find-all`, `component`, `player`, `print`, the input functions above, and the
   reflective `call`, `call-static`, `get`, `set!`, which reach anything Blueprint can. On a script's own `self`
   they reach its actor.

@@ -54,7 +54,7 @@ public:
 			Step = 3;
 			return false;
 		case 3:
-			if (Now - Since < 3.0)
+			if (Now - Since < 4.5)
 			{
 				return false;
 			}
@@ -99,6 +99,7 @@ private:
 		// The scene itself, 200 orbiters, the gate, the spinner, and one dropped cube.
 		Test->TestEqual(TEXT("scripted actors"), Count, FString(TEXT("204")));
 		Test->TestEqual(TEXT("Space dropped one cube"), Drops, FString(TEXT("1")));
+		Test->TestTrue(TEXT("the gate counted the dropped cube (") + Gate + TEXT(")"), FCString::Atoi(*Gate) >= 1);
 		Test->TestEqual(TEXT("no p'lisp errors"), Sub->ErrorCount, 0);
 		Test->TestTrue(TEXT("a camera is the view target"),
 			W->GetFirstPlayerController() && W->GetFirstPlayerController()->GetViewTarget()

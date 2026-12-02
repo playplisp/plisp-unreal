@@ -137,7 +137,7 @@ void UPlispSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-bool UPlispSubsystem::Eval(const FString& Source, FString* OutEdn)
+bool UPlispSubsystem::Eval(const FString& Source, FString* OutEdn, bool bFlush)
 {
 	if (!P)
 	{
@@ -166,7 +166,10 @@ bool UPlispSubsystem::Eval(const FString& Source, FString* OutEdn)
 		}
 		plisp_frame_pop(P, F);
 	}
-	Flush();
+	if (bFlush)
+	{
+		Flush();
+	}
 	return S == PLISP_OK;
 }
 
@@ -191,7 +194,7 @@ bool UPlispSubsystem::LoadScript(const FString& AbsPath, FString& OutNs)
 		return false;
 	}
 	OutNs = M.GetCaptureGroup(1);
-	if (!Eval(Src))
+	if (!Eval(Src, nullptr, false))
 	{
 		Scripts.Add(AbsPath, {OutNs, Stamp}); // do not retry until the file changes again
 		return false;
@@ -200,7 +203,7 @@ bool UPlispSubsystem::LoadScript(const FString& AbsPath, FString& OutNs)
 	Scripts.Add(AbsPath, {OutNs, Stamp});
 	if (bReload)
 	{
-		Eval(FString::Printf(TEXT("(plisp.unreal.rt/reloaded! \"%s\")"), *OutNs));
+		Eval(FString::Printf(TEXT("(plisp.unreal.rt/reloaded! \"%s\")"), *OutNs), nullptr, false);
 		UE_LOG(LogPlisp, Log, TEXT("Reloaded %s"), *OutNs);
 		// The new file may define event functions the old one did not, or drop some.
 		for (const TPair<int64, FString>& C : ComponentNs)

@@ -30,8 +30,12 @@ public:
 	virtual TStatId GetStatId() const override;
 	virtual UWorld* GetTickableGameObjectWorld() const override { return GetWorld(); }
 
-	/** Evaluate source text; on failure logs and returns false. Result printed as EDN into OutEdn. */
-	bool Eval(const FString& Source, FString* OutEdn = nullptr);
+	/**
+	 * Evaluate source text; on failure logs and returns false. Result printed as EDN into OutEdn. Then runs what
+	 * was queued during the call, unless bFlush is false (loading a script must not attach the next component
+	 * before this script is recorded as loaded).
+	 */
+	bool Eval(const FString& Source, FString* OutEdn = nullptr, bool bFlush = true);
 
 	/**
 	 * Attach, detach and events may come from inside p'lisp (a script destroys an actor, or set-location! starts an
