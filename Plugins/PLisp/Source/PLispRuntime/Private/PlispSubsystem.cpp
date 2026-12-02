@@ -77,12 +77,15 @@ void UPlispSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	Plisp::RegisterHostFunctions(P, this);
 
-	const FString Prelude = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("PLisp"))->GetBaseDir(),
-		TEXT("Resources/Prelude/plisp-unreal.plisp"));
-	FString Src;
-	if (!FFileHelper::LoadFileToString(Src, *Prelude) || !Eval(Src))
+	for (const TCHAR* File : {TEXT("plisp-exports.plisp"), TEXT("plisp-unreal.plisp")})
 	{
-		UE_LOG(LogPlisp, Error, TEXT("p'lisp prelude failed to load from %s"), *Prelude);
+		const FString Prelude = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("PLisp"))->GetBaseDir(),
+			TEXT("Resources/Prelude"), File);
+		FString Src;
+		if (!FFileHelper::LoadFileToString(Src, *Prelude) || !Eval(Src))
+		{
+			UE_LOG(LogPlisp, Error, TEXT("p'lisp prelude failed to load from %s"), *Prelude);
+		}
 	}
 
 	// Handles made here, before any frame, live as long as the instance.
@@ -91,6 +94,8 @@ void UPlispSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	plisp_eval(P, "plisp.unreal.rt/add!", 20, &AddFn);
 	plisp_eval(P, "plisp.unreal.rt/remove!", 23, &RemoveFn);
 	plisp_eval(P, "plisp.unreal.rt/handles", 23, &HandlesFn);
+	plisp_eval(P, "plisp.unreal.rt/set-exports!", 28, &SetExportsFn);
+	plisp_eval(P, "plisp.unreal.rt/set-export!", 27, &SetExportFn);
 	IdKey = Plisp::Kw(P, "ue/id");
 
 #if !UE_BUILD_SHIPPING
@@ -219,6 +224,32 @@ bool UPlispSubsystem::LoadScript(const FString& AbsPath, FString& OutNs)
 		return false;
 	}
 	Scripts.Add(AbsPath, {OutNs, Stamp, true, true});
+	{
+		// Its exports (read from the text, as the editor reads them): defaults for new actors, and for live ones
+		// on a reload. Lines the reader cannot take are warnings; the rest of the file still runs.
+		FDepth In(Depth);
+		const plisp_frame F = plisp_frame_push(P);
+		const FTCHARToUTF8 U(*Src);
+		plisp_val A[2] = {Plisp::Str(P, OutNs), PLISP_NIL};
+		plisp_string(P, U.Get(), U.Length(), &A[1]);
+		plisp_val Errs = PLISP_NIL;
+		if (plisp_call(P, SetExportsFn, A, 2, &Errs) != PLISP_OK)
+		{
+			Say(ErrorText(), true);
+		}
+		else
+		{
+			size_t Ne = 0;
+			plisp_count(P, Errs, &Ne);
+			for (size_t I = 0; I < Ne; ++I)
+			{
+				plisp_val E = PLISP_NIL;
+				plisp_nth(P, Errs, I, &E);
+				Say(FString::Printf(TEXT("%s: %s"), *OutNs, *Plisp::ToText(P, E)), false);
+			}
+		}
+		plisp_frame_pop(P, F);
+	}
 	if (bReload)
 	{
 		Eval(FString::Printf(TEXT("(plisp.unreal.rt/reloaded! \"%s\")"), *OutNs), nullptr, false);
@@ -259,28 +290,6 @@ void UPlispSubsystem::CheckReloads()
 		FString Ns;
 		LoadScript(Path, Ns);
 	}
-}
-
-int64 UPlispSubsystem::IdOf(UObject* Object)
-{
-	if (!Object)
-	{
-		return 0;
-	}
-	if (const int64* Id = Ids.Find(Object))
-	{
-		return *Id;
-	}
-	const int64 Id = NextId++;
-	Objects.Add(Id, Object);
-	Ids.Add(Object, Id);
-	return Id;
-}
-
-UObject* UPlispSubsystem::ObjectOf(int64 Id) const
-{
-	const TWeakObjectPtr<UObject>* W = Objects.Find(Id);
-	return W ? W->Get() : nullptr;
 }
 
 void UPlispSubsystem::LogErrors(plisp_val Errors)
@@ -385,6 +394,67 @@ void UPlispSubsystem::QueueEvent(UPlispComponent* Component, FEvent&& Event)
 	Flush();
 }
 
+void UPlispSubsystem::QueueSignal(UPlispComponent* Component, FName Signal, FPlispSignalArgs&& Args)
+{
+	FOp Op{EOp::Signal, Component};
+	Op.Signal = Signal;
+	Op.SignalArgs = MoveTemp(Args);
+	Pending.Add(MoveTemp(Op));
+	if (!Busy())
+	{
+		Flush();
+	}
+}
+
+plisp_val UPlispSubsystem::ExportValues(UPlispComponent* Component)
+{
+	TArray<plisp_val> Kv;
+	const UPropertyBag* Bag = Component->Exports.GetPropertyBagStruct();
+	const uint8* Mem = Component->Exports.GetValue().GetMemory();
+	for (const FPlispExportInfo& Info : Component->ExportInfo)
+	{
+		const FPropertyBagPropertyDesc* D = Bag ? Bag->FindPropertyDescByName(Info.Prop) : nullptr;
+		plisp_val V = PLISP_NIL;
+		if (D && D->CachedProperty && Mem
+			&& Plisp::ToPlispProp(this, const_cast<FProperty*>(D->CachedProperty), D->CachedProperty->ContainerPtrToValuePtr<void>(Mem), &V))
+		{
+			const FTCHARToUTF8 K(*Info.Key);
+			plisp_val Key = PLISP_NIL;
+			plisp_keyword(P, K.Get(), K.Length(), &Key);
+			Kv.Add(Key);
+			Kv.Add(V);
+		}
+	}
+	plisp_val Out = PLISP_NIL;
+	plisp_map(P, Kv.GetData(), Kv.Num() / 2, &Out);
+	return Out;
+}
+
+void UPlispSubsystem::PushExports(UPlispComponent* Component)
+{
+	if (!P || Busy() || !Component || !ComponentNs.Contains(Component->PlispId))
+	{
+		return;
+	}
+	FDepth In(Depth);
+	const plisp_frame F = plisp_frame_push(P);
+	const plisp_val Values = ExportValues(Component);
+	size_t Count = 0;
+	plisp_count(P, Values, &Count);
+	for (size_t I = 0; I < Count; ++I)
+	{
+		plisp_val A[3] = {PLISP_NIL, PLISP_NIL, PLISP_NIL};
+		plisp_int(P, Component->PlispId, &A[0]);
+		plisp_entry(P, Values, I, &A[1], &A[2]);
+		plisp_val Out = PLISP_NIL;
+		if (plisp_call(P, SetExportFn, A, 3, &Out) != PLISP_OK)
+		{
+			Say(ErrorText(), true);
+		}
+	}
+	plisp_frame_pop(P, F);
+}
+
 void UPlispSubsystem::Flush()
 {
 	// Each op may queue more (an end-play that destroys another actor). The cap stops a loop of scripts that keep
@@ -409,6 +479,12 @@ void UPlispSubsystem::Flush()
 			if (ComponentNs.Contains(Op.Id))
 			{
 				DispatchNow(Op.Id, Op.Event);
+			}
+			break;
+		case EOp::Signal:
+			if (UPlispComponent* C = Op.Component.Get())
+			{
+				C->OnPlispSignal.Broadcast(Op.Signal, Op.SignalArgs);
 			}
 			break;
 		}
@@ -436,7 +512,7 @@ void UPlispSubsystem::AttachNow(UPlispComponent* Component)
 	{
 		FDepth In(Depth);
 		const plisp_frame F = plisp_frame_push(P);
-		plisp_val Args[4] = {PLISP_NIL, Plisp::Str(P, Ns), Plisp::ObjectRef(this, Component), PLISP_NIL};
+		plisp_val Args[5] = {PLISP_NIL, Plisp::Str(P, Ns), Plisp::ObjectRef(this, Component), PLISP_NIL, PLISP_NIL};
 		plisp_int(P, Component->PlispId, &Args[0]);
 
 		// The starting state from the Details panel, as EDN.
@@ -458,8 +534,10 @@ void UPlispSubsystem::AttachNow(UPlispComponent* Component)
 			plisp_map(P, nullptr, 0, &Args[3]);
 		}
 
+		Args[4] = ExportValues(Component);
+
 		plisp_val Out = PLISP_NIL;
-		if (plisp_call(P, AddFn, Args, 4, &Out) != PLISP_OK)
+		if (plisp_call(P, AddFn, Args, 5, &Out) != PLISP_OK)
 		{
 			Say(ErrorText(), true);
 		}

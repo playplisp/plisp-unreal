@@ -12,6 +12,29 @@
 (defn norm [a] (let [l (len a)] (if (zero? l) a (v* a (/ 1 l)))))
 (defn clamp [x lo hi] (max lo (min hi x)))
 
+;; Signals: a script tells Blueprint something happened. The component's On p'lisp Signal event fires with the
+;; signal's name and its arguments (unreal-scripting.md §6).
+;;   (ue/defsignal :touched [:other [:engine/node "Actor"]])
+;;   (ue/emit self :touched other)
+(def signals (atom {})) ; :touched -> [other ...]
+
+(defn defsignal
+  "Declare a signal: its name and its arguments, each a name and a schema, written as keywords because this embed
+  has no macros: (ue/defsignal :touched [:other [:engine/node \"Actor\"]])."
+  [sig argv]
+  (swap! signals assoc (keyword (name sig)) (mapv #(symbol (name %)) (take-nth 2 argv)))
+  sig)
+
+(defn emit
+  "Fire a signal declared with defsignal on self's p'lisp Script component, after this call returns."
+  [self sig & args]
+  (let [names (get @signals (keyword (name sig)))]
+    (cond
+      (nil? names) (throw (ex-info (str "emit: no signal " sig "; declare it with (ue/defsignal " sig " [...])") {}))
+      (not= (count names) (count args))
+      (throw (ex-info (str "emit " sig ": takes " (count names) " argument(s) " names ", got " (count args)) {}))
+      :else (signal! self (name sig) (vec args)))))
+
 ;; The runtime: every live UPlispComponent, its namespace and its state. One call to `step` runs `tick` for
 ;; every actor, so a frame crosses from C++ into p'lisp once, not once per actor (unreal-scripting.md §7 in the
 ;; p'lisp repo). The same shape as plisp.unity.rt.
@@ -76,10 +99,44 @@
       (swap! objects (fn [cur] (reduce (fn [c [id o]] (if (contains? c id) (assoc c id o) c)) cur after))))
     @errs))
 
-(defn add! [id ns self state]
-  (swap! objects assoc id {:ns ns :self self :state state})
+(def exports (atom {})) ; ns -> the exports read from its file (plisp.unreal.exports/read-exports)
+
+(defn- export-defaults [ns] (into {} (map (juxt :key :default)) (get @exports ns)))
+
+(defn- coerce-exports [ns m]
+  (reduce (fn [m {:keys [key schema]}]
+            (if (contains? m key) (update m key #(plisp.unreal.exports/coerce schema %)) m))
+          m (get @exports ns)))
+
+(defn set-exports!
+  "After a script file loads: remember its exports, and give live actors of that namespace any new export at its
+  default. Returns the lines the reader could not take."
+  [ns src]
+  (let [all (plisp.unreal.exports/read-exports src)
+        ok (vec (remove :error all))]
+    (swap! exports assoc ns ok)
+    (let [d (export-defaults ns)]
+      (swap! objects (fn [objs]
+                       (into {} (map (fn [[id o]] [id (if (= ns (:ns o)) (update o :state #(merge d %)) o)]))
+                             objs))))
+    (mapv :error (filter :error all))))
+
+(defn set-export!
+  "The Details panel changed an export of a live actor: set it in that actor's state."
+  [id k v]
+  (when-let [o (get @objects id)]
+    (swap! objects assoc-in [id :state k] (get (coerce-exports (:ns o) {k v}) k)))
+  nil)
+
+(defn add!
+  "A component starts: its state is the export defaults, then the Details panel's export values (overrides),
+  then its State map."
+  ([id ns self state] (add! id ns self state {}))
+  ([id ns self state overrides]
+  (swap! objects assoc id {:ns ns :self self
+                           :state (merge (export-defaults ns) (coerce-exports ns overrides) state)})
   (swap! failed disj id)
-  (run id "begin-play" []))
+  (run id "begin-play" [])))
 
 (defn remove! [id reason]
   (let [e (run id "end-play" [reason])]

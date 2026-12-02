@@ -1,0 +1,19 @@
+;; Test script for exports and signals (PLisp.Exports editor test, tests/exports_test.c).
+(ns test.exporter
+  (:require [plisp.unreal :as ue]))
+
+(def ^{:export [:double {:min 0 :max 30 :unreal/tooltip "Orbit radius"}]} radius 10)
+(def ^:export lives 3)
+(def ^{:export [:enum :red :blue]} team :red)
+(def ^{:export :engine/vector3} offset [0 0 100])
+(def ^{:export [:engine/node "Actor"]} target nil)
+(def ^{:export :boolean} armed false)
+
+(ue/defsignal :fired [:radius [:double] :team [:keyword]])
+
+(defn begin-play [self state]
+  (ue/emit self :fired (:radius state) (:team state))
+  (assoc state :seen-radius (:radius state)))
+
+(defn tick [self state dt]
+  (assoc state :seen-radius (:radius state)))

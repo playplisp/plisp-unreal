@@ -35,7 +35,7 @@ FString ToEdn(plisp* P, plisp_val V)
 	return FString(UTF8_TO_TCHAR(Buf.GetData()));
 }
 
-static FString ToText(plisp* P, plisp_val V)
+FString ToText(plisp* P, plisp_val V)
 {
 	size_t Len = 0;
 	plisp_to_string(P, V, nullptr, 0, &Len);
@@ -45,7 +45,7 @@ static FString ToText(plisp* P, plisp_val V)
 	return FString(UTF8_TO_TCHAR(Buf.GetData()));
 }
 
-static FString ToName(plisp* P, plisp_val V)
+FString ToName(plisp* P, plisp_val V)
 {
 	size_t Len = 0;
 	if (plisp_to_name(P, V, nullptr, 0, &Len) != PLISP_OK)
@@ -65,7 +65,7 @@ static FString ToName(plisp* P, plisp_val V)
  * plisp_to_double refuses those (CADR-0243), so a literal like [0.0 0.0 999.0] would fail. Fall back to the
  * value's EDN text for them. Found by the tracer's C test.
  */
-static bool ReadDouble(plisp* P, plisp_val V, double* X)
+bool ReadDouble(plisp* P, plisp_val V, double* X)
 {
 	if (plisp_to_double(P, V, X) == PLISP_OK)
 	{
@@ -143,7 +143,7 @@ plisp_val Doubles(plisp* P, const double* Xs, size_t N)
 	return V;
 }
 
-plisp_val ObjectRef(UPlispSubsystem* Sub, UObject* Object)
+plisp_val ObjectRef(FPlispHost* Sub, UObject* Object)
 {
 	if (!Object)
 	{
@@ -157,7 +157,7 @@ plisp_val ObjectRef(UPlispSubsystem* Sub, UObject* Object)
 	return V;
 }
 
-UObject* ToObject(UPlispSubsystem* Sub, plisp_val V)
+UObject* ToObject(FPlispHost* Sub, plisp_val V)
 {
 	plisp* P = Sub->Instance();
 	plisp_kind K = PLISP_K_NIL;
@@ -174,7 +174,7 @@ UObject* ToObject(UPlispSubsystem* Sub, plisp_val V)
 	return Sub->ObjectOf(N);
 }
 
-AActor* ToActor(UPlispSubsystem* Sub, plisp_val V)
+AActor* ToActor(FPlispHost* Sub, plisp_val V)
 {
 	UObject* O = ToObject(Sub, V);
 	if (AActor* A = Cast<AActor>(O))
@@ -255,7 +255,7 @@ static FProperty* FindPropertyNamed(UStruct* Struct, const FString& Name)
 	return nullptr;
 }
 
-static UClass* FindClassNamed(const FString& Name)
+UClass* FindClassNamed(const FString& Name)
 {
 	if (UClass* C = FindFirstObject<UClass>(*Name, EFindFirstObjectOptions::NativeFirst, ELogVerbosity::NoLogging))
 	{
@@ -266,9 +266,8 @@ static UClass* FindClassNamed(const FString& Name)
 
 // ---- Values through reflection ------------------------------------------------------------------------
 
-static bool ToPlispProp(UPlispSubsystem* Sub, FProperty* Prop, const void* Ptr, plisp_val* Out);
 
-static bool StructToPlisp(UPlispSubsystem* Sub, UScriptStruct* S, const void* Ptr, plisp_val* Out)
+static bool StructToPlisp(FPlispHost* Sub, UScriptStruct* S, const void* Ptr, plisp_val* Out)
 {
 	plisp* P = Sub->Instance();
 	if (S == TBaseStructure<FVector>::Get())
@@ -305,7 +304,7 @@ static bool StructToPlisp(UPlispSubsystem* Sub, UScriptStruct* S, const void* Pt
 	return plisp_map(P, Kv.GetData(), Kv.Num() / 2, Out) == PLISP_OK;
 }
 
-static bool ToPlispProp(UPlispSubsystem* Sub, FProperty* Prop, const void* Ptr, plisp_val* Out)
+bool ToPlispProp(FPlispHost* Sub, FProperty* Prop, const void* Ptr, plisp_val* Out)
 {
 	plisp* P = Sub->Instance();
 	if (FBoolProperty* B = CastField<FBoolProperty>(Prop))
@@ -336,6 +335,12 @@ static bool ToPlispProp(UPlispSubsystem* Sub, FProperty* Prop, const void* Ptr, 
 		*Out = Str(P, T->GetPropertyValue(Ptr).ToString());
 		return true;
 	}
+	if (FSoftObjectProperty* So = CastField<FSoftObjectProperty>(Prop))
+	{
+		// An asset picked in the Details panel (an export's [:engine/asset ...]): load it, then pass its id.
+		*Out = ObjectRef(Sub, So->GetPropertyValue(Ptr).LoadSynchronous());
+		return true;
+	}
 	if (FObjectPropertyBase* O = CastField<FObjectPropertyBase>(Prop))
 	{
 		*Out = ObjectRef(Sub, O->GetObjectPropertyValue(Ptr));
@@ -360,7 +365,7 @@ static bool ToPlispProp(UPlispSubsystem* Sub, FProperty* Prop, const void* Ptr, 
 	return false;
 }
 
-static bool FromPlispProp(UPlispSubsystem* Sub, FProperty* Prop, void* Ptr, plisp_val V, FString& Err)
+static bool FromPlispProp(FPlispHost* Sub, FProperty* Prop, void* Ptr, plisp_val V, FString& Err)
 {
 	plisp* P = Sub->Instance();
 	if (FBoolProperty* B = CastField<FBoolProperty>(Prop))
@@ -463,7 +468,7 @@ static plisp_status Fail(plisp* P, const FString& Msg)
 }
 
 #define PLISP_HOST(Name) static plisp_status Name(plisp* P, const plisp_val* Args, size_t N, plisp_val* Out, void* Ud)
-#define SUB static_cast<UPlispSubsystem*>(Ud)
+#define SUB static_cast<FPlispHost*>(Ud)
 
 PLISP_HOST(Location)
 {
@@ -508,7 +513,7 @@ PLISP_HOST(Dt) { return plisp_double(P, SUB->LastDeltaSeconds, Out); }
 
 PLISP_HOST(Time)
 {
-	const UWorld* W = SUB->GetWorld();
+	const UWorld* W = SUB->HostWorld();
 	return plisp_double(P, W ? W->GetTimeSeconds() : 0.0, Out);
 }
 
@@ -539,7 +544,7 @@ PLISP_HOST(Log)
 
 PLISP_HOST(SpawnMesh)
 {
-	UWorld* W = SUB->GetWorld();
+	UWorld* W = SUB->HostWorld();
 	double Xs[3] = {0, 0, 0};
 	size_t Got = 0;
 	if (N < 2 || !W || !ReadDoubles(P, Args[1], Xs, 3, &Got) || Got != 3)
@@ -572,7 +577,7 @@ PLISP_HOST(Destroy)
 
 PLISP_HOST(FindAll)
 {
-	UWorld* W = SUB->GetWorld();
+	UWorld* W = SUB->HostWorld();
 	UClass* C = N >= 1 ? FindClassNamed(ToName(P, Args[0])) : nullptr;
 	if (!W || !C || !C->IsChildOf(AActor::StaticClass())) return Fail(P, TEXT("find-all: expected an actor class name"));
 	TArray<plisp_val> Items;
@@ -593,14 +598,14 @@ PLISP_HOST(Component)
 // "SpaceBar", :space-bar, "W", "LeftMouseButton", "Gamepad_FaceButton_Bottom". An optional last argument picks
 // the local player (0 by default).
 
-static APlayerController* PlayerFor(UPlispSubsystem* Sub, plisp* P, const plisp_val* Args, size_t N, size_t At)
+static APlayerController* PlayerFor(FPlispHost* Sub, plisp* P, const plisp_val* Args, size_t N, size_t At)
 {
 	int64 Index = 0;
 	if (N > At)
 	{
 		plisp_to_int(P, Args[At], &Index);
 	}
-	const UWorld* W = Sub->GetWorld();
+	const UWorld* W = Sub->HostWorld();
 	return W ? UGameplayStatics::GetPlayerController(W, static_cast<int32>(Index)) : nullptr;
 }
 
@@ -685,7 +690,7 @@ static plisp_val Opt(plisp* P, plisp_val Map, const char* Key)
  */
 PLISP_HOST(Spawn)
 {
-	UWorld* W = SUB->GetWorld();
+	UWorld* W = SUB->HostWorld();
 	UClass* C = N >= 1 ? FindClassNamed(ToName(P, Args[0])) : nullptr;
 	if (!W || !C || !C->IsChildOf(AActor::StaticClass()))
 		return Fail(P, TEXT("spawn: expected an actor class name such as \"StaticMeshActor\""));
@@ -767,7 +772,7 @@ PLISP_HOST(Player)
 	return PLISP_OK;
 }
 
-static plisp_status Invoke(UPlispSubsystem* Sub, UObject* Target, UFunction* Func, const plisp_val* Args, size_t N, plisp_val* Out)
+static plisp_status Invoke(FPlispHost* Sub, UObject* Target, UFunction* Func, const plisp_val* Args, size_t N, plisp_val* Out)
 {
 	plisp* P = Sub->Instance();
 	uint8* Buf = static_cast<uint8*>(FMemory_Alloca(FMath::Max(1, (int32)Func->ParmsSize)));
@@ -782,7 +787,7 @@ static plisp_status Invoke(UPlispSubsystem* Sub, UObject* Target, UFunction* Fun
 		if (It->HasAnyPropertyFlags(CPF_ReturnParm)) { Ret = *It; continue; }
 		if (It->GetFName() == TEXT("WorldContextObject"))
 		{
-			CastField<FObjectPropertyBase>(*It)->SetObjectPropertyValue(It->ContainerPtrToValuePtr<void>(Buf), Sub->GetWorld());
+			CastField<FObjectPropertyBase>(*It)->SetObjectPropertyValue(It->ContainerPtrToValuePtr<void>(Buf), Sub->HostWorld());
 			continue;
 		}
 		if (It->HasAnyPropertyFlags(CPF_OutParm) && !It->HasAnyPropertyFlags(CPF_ReferenceParm)) continue; // out-only
@@ -868,10 +873,44 @@ PLISP_HOST(Set)
 		: Fail(P, FString::Printf(TEXT("set!: %s should be %s"), *Prop->GetName(), *Err));
 }
 
+PLISP_HOST(Signal)
+{
+	// (signal! self "name" [args]): plisp.unreal/emit checked the name and arity. Broadcast after p'lisp returns.
+	if (N < 3) return Fail(P, TEXT("signal!: expects self, a name and an argument vector"));
+	UObject* O = ToObject(SUB, Args[0]);
+	UPlispComponent* C = Cast<UPlispComponent>(O);
+	if (!C)
+	{
+		if (AActor* A = Cast<AActor>(O))
+		{
+			C = A->FindComponentByClass<UPlispComponent>();
+		}
+	}
+	if (!C) return Fail(P, TEXT("emit: self is not an actor with a p'lisp Script"));
+	FPlispSignalArgs Sa;
+	size_t Count = 0;
+	plisp_count(P, Args[2], &Count);
+	for (size_t I = 0; I < Count; ++I)
+	{
+		plisp_val It = PLISP_NIL;
+		plisp_nth(P, Args[2], I, &It);
+		UObject* Ob = ToObject(SUB, It);
+		plisp_kind K = PLISP_K_NIL;
+		plisp_kind_of(P, It, &K);
+		Sa.Objects.Add(Ob);
+		Sa.Values.Add(Ob ? Ob->GetName()
+			: K == PLISP_K_STRING ? ToText(P, It)
+			: (K == PLISP_K_KEYWORD || K == PLISP_K_SYMBOL) ? ToName(P, It)
+			: ToEdn(P, It));
+	}
+	SUB->QueueSignal(C, FName(*ToName(P, Args[1])), MoveTemp(Sa));
+	return PLISP_OK;
+}
+
 #undef SUB
 #undef PLISP_HOST
 
-void RegisterHostFunctions(plisp* P, UPlispSubsystem* Sub)
+void RegisterHostFunctions(plisp* P, FPlispHost* Sub)
 {
 	struct FEntry { const char* Name; plisp_fn Fn; };
 	const FEntry Entries[] = {
@@ -881,7 +920,7 @@ void RegisterHostFunctions(plisp* P, UPlispSubsystem* Sub)
 		{"call", Call}, {"call-static", CallStatic}, {"get", Get}, {"set!", Set},
 		{"key-down?", KeyDown}, {"key-pressed?", KeyPressed}, {"key-released?", KeyReleased},
 		{"key-value", KeyValue}, {"mouse-delta", MouseDelta}, {"print", Print},
-		{"spawn", Spawn}, {"player", Player},
+		{"spawn", Spawn}, {"player", Player}, {"signal!", Signal},
 	};
 	for (const FEntry& E : Entries)
 	{

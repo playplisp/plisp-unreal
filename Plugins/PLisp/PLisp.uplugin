@@ -20,6 +20,15 @@
 			]
 		},
 		{
+			"Name": "PLispEditor",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit",
+			"PlatformAllowList": [
+				"Win64",
+				"Mac"
+			]
+		},
+		{
 			"Name": "PLispTests",
 			"Type": "Editor",
 			"LoadingPhase": "Default",
