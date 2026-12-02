@@ -191,13 +191,14 @@ void UPlispComponent::RefreshExports(bool bForce)
 	FInstancedPropertyBag NewDefaults;
 	TArray<FPlispExportInfo> NewInfo;
 	TArray<FString> Errors;
-	if (!Plisp::ReadExports(Src, NewDefaults, NewInfo, Errors))
-	{
-		return;
-	}
+	const bool bRead = Plisp::ReadExports(Src, NewDefaults, NewInfo, Errors);
 	for (const FString& E : Errors)
 	{
 		UE_LOG(LogPlisp, Warning, TEXT("%s: %s"), *Script.FilePath, *E);
+	}
+	if (!bRead)
+	{
+		return; // keep the current fields and values until the file reads again
 	}
 	if (SameInfo(NewInfo, ExportInfo) && NewDefaults.Identical(&ExportDefaults, 0)
 		&& Exports.GetPropertyBagStruct() == NewDefaults.GetPropertyBagStruct())

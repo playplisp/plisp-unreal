@@ -219,11 +219,12 @@ bool ReadExports(const FString& Src, FInstancedPropertyBag& OutDefaults, TArray<
 	{
 		OutErrors.Add(UTF8_TO_TCHAR(plisp_error(P)));
 		plisp_frame_pop(P, F);
-		return true; // read, with an error: no exports
+		return false; // the file doesn't read (often a save mid-edit): keep the panel as it is
 	}
 
 	struct FRow { FPlispExportInfo Info; EPropertyBagPropertyType T; const UObject* Obj; bool bArray; plisp_val Default; };
 	TArray<FRow> Got;
+	bool bSchemaError = false;
 	TArray<FPropertyBagPropertyDesc> Descs;
 	size_t N = 0;
 	plisp_count(P, Rows, &N);
@@ -240,6 +241,7 @@ bool ReadExports(const FString& Src, FInstancedPropertyBag& OutDefaults, TArray<
 		if (!IsNil(P, C[9]))
 		{
 			OutErrors.Add(ToText(P, C[9]));
+			bSchemaError = true;
 			continue;
 		}
 		FString Kind = ToText(P, C[1]);
@@ -298,6 +300,12 @@ bool ReadExports(const FString& Src, FInstancedPropertyBag& OutDefaults, TArray<
 #endif
 		Descs.Add(D);
 		Got.Add(MoveTemp(R));
+	}
+	if (bSchemaError)
+	{
+		// A schema that doesn't parse is usually mid-edit: keep the panel (and the values you set) until it does.
+		plisp_frame_pop(P, F);
+		return false;
 	}
 
 	OutDefaults.Reset();

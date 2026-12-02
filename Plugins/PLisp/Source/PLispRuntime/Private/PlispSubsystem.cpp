@@ -400,6 +400,11 @@ void UPlispSubsystem::QueueSignal(UPlispComponent* Component, FName Signal, FPli
 {
 	FOp Op{EOp::Signal, Component};
 	Op.Signal = Signal;
+	for (UObject* O : Args.Objects)
+	{
+		Op.SignalObjects.Add(O);
+	}
+	Args.Objects.Reset();
 	Op.SignalArgs = MoveTemp(Args);
 	Pending.Add(MoveTemp(Op));
 	if (!Busy())
@@ -434,8 +439,14 @@ plisp_val UPlispSubsystem::ExportValues(UPlispComponent* Component)
 
 void UPlispSubsystem::PushExports(UPlispComponent* Component)
 {
-	if (!P || Busy() || !Component || !ComponentNs.Contains(Component->PlispId))
+	if (!P || !Component || !ComponentNs.Contains(Component->PlispId))
 	{
+		return;
+	}
+	if (Busy())
+	{
+		UE_LOG(LogPlisp, Warning, TEXT("%s: p'lisp was busy, so this Details-panel edit did not reach the running script"),
+			*GetNameSafe(Component->GetOwner()));
 		return;
 	}
 	FDepth In(Depth);
@@ -486,7 +497,12 @@ void UPlispSubsystem::Flush()
 		case EOp::Signal:
 			if (UPlispComponent* C = Op.Component.Get())
 			{
-				C->OnPlispSignal.Broadcast(Op.Signal, Op.SignalArgs);
+				FPlispSignalArgs Args = Op.SignalArgs;
+				for (const TWeakObjectPtr<UObject>& O : Op.SignalObjects)
+				{
+					Args.Objects.Add(O.Get()); // None if it was destroyed meanwhile
+				}
+				C->OnPlispSignal.Broadcast(Op.Signal, Args);
 			}
 			break;
 		}

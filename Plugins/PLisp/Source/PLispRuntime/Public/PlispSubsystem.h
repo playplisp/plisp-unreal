@@ -110,7 +110,8 @@ private:
 		FString Reason;
 		FEvent Event;
 		FName Signal;
-		FPlispSignalArgs SignalArgs;
+		FPlispSignalArgs SignalArgs; // Objects stay empty while queued: the GC can't see Pending
+		TArray<TWeakObjectPtr<UObject>> SignalObjects;
 	};
 	/** The component's export values as a map {:radius 12.0 ...}, inside the current frame. */
 	plisp_val ExportValues(UPlispComponent* Component);
