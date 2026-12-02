@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "PlispApi.h"
 
+class AActor;
 class FPlispHost;
 
 namespace Plisp
