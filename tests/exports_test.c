@@ -18,8 +18,8 @@ static void expect(plisp *p, const char *src, const char *want) {
   if (strcmp(b, want)) { printf("FAIL %s\n  got  %s\n  want %s\n", src, b, want); fails++; } else printf("ok   %s\n", src); }
 int main(int c, char **v) {
   plisp_config cfg = {50000000, 0}; plisp *p; plisp_open(&cfg, &p);
-  const char *names[] = {"signal!", "log", "print"};
-  for (int i = 0; i < 3; i++) plisp_register(p, "plisp.unreal", names[i], stub, (void*)names[i]);
+  const char *names[] = {"signal!", "log", "print", "get"}; /* get shadows core get in plisp.unreal, as in Unreal */
+  for (int i = 0; i < 4; i++) plisp_register(p, "plisp.unreal", names[i], stub, (void*)names[i]);
   char path[512];
   snprintf(path, sizeof path, "%s/Plugins/PLisp/Resources/Prelude/plisp-exports.plisp", v[1]); ev(p, slurp(path));
   snprintf(path, sizeof path, "%s/Plugins/PLisp/Resources/Prelude/plisp-unreal.plisp", v[1]); ev(p, slurp(path));

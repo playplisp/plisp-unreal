@@ -270,6 +270,8 @@ bool ReadExports(const FString& Src, FInstancedPropertyBag& OutDefaults, TArray<
 		}
 		FPropertyBagPropertyDesc D = bArray ? FPropertyBagPropertyDesc(R.Info.Prop, EPropertyBagContainerType::Array, T, Obj)
 			: FPropertyBagPropertyDesc(R.Info.Prop, T, Obj);
+		// Same name, same ID: MigrateToNewBagStruct matches by ID, so a reload keeps the values you set.
+		D.ID = FGuid::NewDeterministicGuid(R.Info.Prop.ToString());
 #if WITH_EDITORONLY_DATA
 		double X = 0;
 		if (Num(P, C[2], X))

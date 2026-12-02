@@ -28,7 +28,7 @@
 (defn emit
   "Fire a signal declared with defsignal on self's p'lisp Script component, after this call returns."
   [self sig & args]
-  (let [names (get @signals (keyword (name sig)))]
+  (let [names (@signals (keyword (name sig)))] ; not get: plisp.unreal/get is the host property getter
     (cond
       (nil? names) (throw (ex-info (str "emit: no signal " sig "; declare it with (ue/defsignal " sig " [...])") {}))
       (not= (count names) (count args))

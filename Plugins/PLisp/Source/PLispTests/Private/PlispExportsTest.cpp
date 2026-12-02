@@ -176,7 +176,7 @@ bool FPlispExportsTest::RunTest(const FString& Parameters)
 	C->State = TEXT("{:label \"x\"}");
 	A->AddInstanceComponent(C);
 	C->RegisterComponent();
-	TestEquals(TEXT("six exports"), C->ExportInfo.Num(), 6);
+	TestEqual(TEXT("six exports"), C->ExportInfo.Num(), 6);
 	const auto Radius = C->Exports.GetValueDouble(TEXT("Radius"));
 	TestTrue(TEXT("Radius defaults to 10"), Radius.HasValue() && Radius.GetValue() == 10.0);
 	const auto Team = C->Exports.GetValueName(TEXT("Team"));
