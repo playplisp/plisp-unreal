@@ -2,6 +2,10 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "PlispComponent.h"
+#include "PlispExports.h"
+#include "Containers/Ticker.h"
+#include "UObject/UObjectIterator.h"
 
 DEFINE_LOG_CATEGORY(LogPlisp);
 
@@ -19,6 +23,8 @@ public:
 		const FString Path = FPaths::Combine(Base, TEXT("Binaries/ThirdParty/PLispLib/Win64/plisp_capi.dll"));
 #elif PLATFORM_MAC
 		const FString Path = FPaths::Combine(Base, TEXT("Binaries/ThirdParty/PLispLib/Mac/libplisp_capi.dylib"));
+#elif PLATFORM_LINUX
+		const FString Path = FPaths::Combine(Base, TEXT("Binaries/ThirdParty/PLispLib/Linux/libplisp_capi.so"));
 #else
 		const FString Path;
 #endif
@@ -34,6 +40,20 @@ public:
 		if (GPlispLib)
 		{
 			UE_LOG(LogPlisp, Log, TEXT("p'lisp library loaded from %s"), *Path);
+#if WITH_EDITOR
+			if (GIsEditor)
+			{
+				// A saved script updates the export fields of its components in the level within a second.
+				ExportsTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
+				{
+					for (TObjectIterator<UPlispComponent> It; It; ++It)
+					{
+						It->RefreshExports(false);
+					}
+					return true;
+				}), 1.0f);
+			}
+#endif
 		}
 		else
 		{
@@ -48,9 +68,16 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+#if WITH_EDITOR
+		FTSTicker::GetCoreTicker().RemoveTicker(ExportsTicker);
+		Plisp::ShutdownExportReader();
+#endif
 		// The library stays loaded until the process exits: instances are freed by their subsystems first,
 		// and Unreal does not unload native libraries reliably mid-session.
 	}
+
+private:
+	FTSTicker::FDelegateHandle ExportsTicker;
 };
 
 IMPLEMENT_MODULE(FPLispRuntimeModule, PLispRuntime)

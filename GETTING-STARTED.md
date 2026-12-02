@@ -1,6 +1,6 @@
 # Getting started: p'lisp in Unreal in five minutes
 
-You need Unreal Engine 5.8 on a Mac, with Xcode, and VS Code with the Calva extension. The demo is a C++ project,
+You need Unreal Engine 5.8 on a Mac with Xcode or on Windows with Visual Studio 2022 (C++ workload), and VS Code with the Calva extension. The demo is a C++ project,
 so the first open compiles the plugin; that takes a few minutes once.
 
 ## 1. Get the demo

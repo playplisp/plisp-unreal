@@ -50,6 +50,7 @@ int main(int argc, char **argv) {
   plisp_register(p, "plisp.unreal", "print", flog, 0);
   plisp_register(p, "plisp.unreal", "key-pressed?", nokey, 0);
   char path[1024];
+  snprintf(path, sizeof path, "%s/Plugins/PLisp/Resources/Prelude/plisp-exports.plisp", root); ev(p, slurp(path), "exports");
   snprintf(path, sizeof path, "%s/Plugins/PLisp/Resources/Prelude/plisp-unreal.plisp", root); ev(p, slurp(path), "prelude");
   snprintf(path, sizeof path, "%s/Plisp/bench.plisp", root); ev(p, slurp(path), "bench.plisp");
   snprintf(path, sizeof path, "%s/Plisp/orbiter.plisp", root); ev(p, slurp(path), "orbiter.plisp");

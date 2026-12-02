@@ -2,11 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "PlispApi.h"
+#include "PlispComponent.h"
+#include "PlispHost.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Tickable.h"
 #include "PlispSubsystem.generated.h"
 
-class UPlispComponent;
 
 /**
  * One p'lisp instance per game instance (docs/design/unreal-scripting.md §4, §13 in the p'lisp repo): PIE gets a
@@ -14,7 +15,7 @@ class UPlispComponent;
  * crossing (plisp.unreal.rt/step), not one per actor (§7).
  */
 UCLASS()
-class PLISPRUNTIME_API UPlispSubsystem : public UGameInstanceSubsystem, public FTickableGameObject
+class PLISPRUNTIME_API UPlispSubsystem : public UGameInstanceSubsystem, public FTickableGameObject, public FPlispHost
 {
 	GENERATED_BODY()
 
@@ -57,20 +58,22 @@ public:
 	};
 	void QueueEvent(UPlispComponent* Component, FEvent&& Event);
 
+	/** A script's (ue/emit self ...): the component's On p'lisp Signal fires once p'lisp returns. */
+	virtual void QueueSignal(UPlispComponent* Component, FName Signal, FPlispSignalArgs&& Args) override;
+
+	/** The Details panel changed a running component's exports: set them in its state. */
+	void PushExports(UPlispComponent* Component);
+
 	/** Show a line on screen in PIE and Development builds (errors in red), and in the log. */
-	void Say(const FString& Line, bool bError);
+	virtual void Say(const FString& Line, bool bError) override;
 
 	/** How many errors this instance has reported (Say with bError), for tests. */
 	int32 ErrorCount = 0;
 
-	/** Id table (§8): one id per object for the life of the instance; weak, so a destroyed object reads nil. */
-	int64 IdOf(UObject* Object);
-	UObject* ObjectOf(int64 Id) const;
-
-	plisp* Instance() const { return P; }
+	virtual plisp* Instance() const override { return P; }
+	virtual UWorld* HostWorld() const override { return GetWorld(); }
 	/** The nREPL port, or 0 when nREPL is off. */
 	int32 NreplPort() const;
-	float LastDeltaSeconds = 0.f;
 
 	/** Spawn N cubes running a script (default Plisp/bench.plisp; tracer question 2, and the Orbit demo). */
 	void StartBench(int32 Count, const FString& ScriptPath = TEXT("Plisp/bench.plisp"));
@@ -98,7 +101,7 @@ private:
 		~FDepth() { --D; }
 	};
 
-	enum class EOp : uint8 { Attach, Detach, Event };
+	enum class EOp : uint8 { Attach, Detach, Event, Signal };
 	struct FOp
 	{
 		EOp Kind;
@@ -106,7 +109,12 @@ private:
 		int64 Id = 0;
 		FString Reason;
 		FEvent Event;
+		FName Signal;
+		FPlispSignalArgs SignalArgs; // Objects stay empty while queued: the GC can't see Pending
+		TArray<TWeakObjectPtr<UObject>> SignalObjects;
 	};
+	/** The component's export values as a map {:radius 12.0 ...}, inside the current frame. */
+	plisp_val ExportValues(UPlispComponent* Component);
 	TArray<FOp> Pending;
 
 	plisp* P = nullptr;
@@ -117,10 +125,9 @@ private:
 	plisp_val RemoveFn = PLISP_NIL;
 	plisp_val IdKey = PLISP_NIL;
 	plisp_val HandlesFn = PLISP_NIL;
+	plisp_val SetExportsFn = PLISP_NIL;
+	plisp_val SetExportFn = PLISP_NIL;
 
-	TMap<int64, TWeakObjectPtr<UObject>> Objects;
-	TMap<TWeakObjectPtr<UObject>, int64> Ids;
-	int64 NextId = 1;
 
 	/** bOk false: the last load failed; components that use it wait in Waiting until a save loads it. */
 	struct FScript { FString Ns; FDateTime Stamp; bool bOk = false; bool bEverOk = false; };

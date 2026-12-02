@@ -1,0 +1,103 @@
+;; Exports: the typed per-actor fields a script shows in the Details panel (README.md, "Exports and signals"). The editor reads them from the file
+;; with the reader only and never runs the script, so this file needs no host functions; the game prelude loads it
+;; too, so the editor and the game read a file the same way.
+;;
+;;   (def ^{:export [:double {:min 0 :max 30}]} radius 10.0)   ; a slider from 0 to 30
+;;   (def ^:export lives 3)                                    ; :int, from the default
+;;
+;; The value lives in each actor's state under the var's keyword (:radius); the var holds only the default.
+
+(ns plisp.unreal.exports)
+
+(defn- meta-map [ms]
+  (reduce (fn [m x] (cond (map? x) (merge m x) (keyword? x) (assoc m x true) :else m)) {} ms))
+
+(defn- inferred [v]
+  (cond (boolean? v) :boolean
+        (integer? v) :int
+        (number? v) :double
+        (string? v) :string
+        (keyword? v) :keyword))
+
+(defn base [schema] (if (vector? schema) (first schema) schema))
+
+(defn props [schema]
+  (if (and (vector? schema) (map? (second schema))) (second schema) {}))
+
+(defn- args [schema]
+  (if (vector? schema) (vec (remove map? (rest schema))) []))
+
+(def ^:private shown
+  #{:boolean :int :double :string :keyword :enum :engine/vector2 :engine/vector3 :engine/color
+    :engine/node :engine/asset :engine/file})
+
+(defn- literal? [v]
+  (cond (symbol? v) false
+        (seq? v) false
+        (map? v) (every? literal? (mapcat identity v))
+        (coll? v) (every? literal? v)
+        :else true))
+
+(defn- showable? [schema]
+  (let [b (base schema)]
+    (or (contains? shown b)
+        (and (= b :vector) (contains? shown (base (first (args schema))))))))
+
+(defn coerce
+  "A value from the Details panel (or a default from the file) as the script sees it."
+  [schema v]
+  (let [b (base schema)]
+    (cond (nil? v) v
+          (= b :double) (if (number? v) (double v) v)
+          (= b :int) (if (number? v) (long v) v)
+          (contains? #{:keyword :enum} b) (if (string? v) (keyword v) v)
+          (= b :vector) (if (sequential? v) (mapv #(coerce (first (args schema)) %) v) v)
+          :else v)))
+
+(defn- one
+  "One top-level form: nil, or {:name :schema :default} or {:name :error}."
+  [f]
+  ;; The reader gives (def ^m x v) as (" dynamic" [x [m ...]] (def x v)).
+  (when (and (seq? f) (symbol? (first f)) (= " dynamic" (name (first f))))
+    (let [[_ [sym ms] d] f
+          m (meta-map ms)
+          ex (:export m)]
+      (when (and ex (seq? d) (= 'def (first d)))
+        (let [nm (name sym)
+              v (when (> (count d) 2) (nth d 2))
+              schema (if (true? ex) (inferred v) ex)]
+          (cond
+            (or (symbol? ex) (not (literal? ex)) (not (literal? v)))
+            {:name nm :error (str nm ": an exported schema must be written out in the file, not computed.")}
+            (nil? schema)
+            {:name nm :error (str nm ": give an :export schema; the default " (pr-str v) " does not name a type.")}
+            (not (showable? schema))
+            {:name nm :error (str nm ": Unreal's Details panel can't show " (pr-str schema)
+                                  ". Exportable schemas: docs/design/data-schemas.md §5.3.")}
+            :else
+            {:name nm :key (keyword nm) :schema schema :default (coerce schema v)}))))))
+
+(defn read-exports
+  "The exports of a script's source text, in file order. Entries with :error could not be read."
+  [src]
+  (into [] (keep one) (read-string (str "[" src "\n]"))))
+
+(defn describe
+  "The Details-panel view of read-exports, flat for C++: one vector per export,
+  [name kind min max step options class default tooltip error], where kind is the schema's base
+  (or [:vector base] as \"vector:<base>\") and options are an enum's names."
+  [src]
+  (mapv (fn [{:keys [name schema default error]}]
+          (if error
+            [name nil nil nil nil nil nil nil nil error]
+            (let [b (base schema)
+                  p (props schema)
+                  inner (when (= b :vector) (first (args schema)))
+                  kind (if inner (str "vector:" (subs (str (base inner)) 1)) (subs (str b) 1))
+                  ip (if inner (props inner) p)
+                  ia (if inner (args inner) (args schema))]
+              [name kind (:min ip) (:max ip) (:export/step ip)
+               (when (= :enum (base (or inner schema))) (mapv #(if (keyword? %) (subs (str %) 1) (str %)) ia))
+               (when (contains? #{:engine/node :engine/asset} (base (or inner schema))) (first ia))
+               default (:unreal/tooltip ip) nil])))
+        (read-exports src)))

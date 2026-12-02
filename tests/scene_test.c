@@ -17,6 +17,7 @@ int main(int c, char **v) {
   const char *names[] = {"spawn","player","call","print","key-pressed?","location","set-location!","sin","cos","log"};
   for (int i = 0; i < 10; i++) plisp_register(p, "plisp.unreal", names[i], stub, (void*)names[i]);
   char path[512];
+  snprintf(path, sizeof path, "%s/Plugins/PLisp/Resources/Prelude/plisp-exports.plisp", v[1]); ev(p, slurp(path));
   snprintf(path, sizeof path, "%s/Plugins/PLisp/Resources/Prelude/plisp-unreal.plisp", v[1]); ev(p, slurp(path));
   snprintf(path, sizeof path, "%s/Plisp/scenes/demo.plisp", v[1]); ev(p, slurp(path));
   ev(p, "(demo.scene/grid-position 0)"); ev(p, "(demo.scene/grid-position 199)");

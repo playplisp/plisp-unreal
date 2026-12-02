@@ -24,5 +24,12 @@ public class PLispLib : ModuleRules
 			PublicDelayLoadDLLs.Add(Lib);
 			RuntimeDependencies.Add(Lib);
 		}
+		else if (Target.Platform == UnrealTargetPlatform.Linux)
+		{
+			// Linux has no delay-loading: link the .so and ship it beside the module.
+			string Lib = Path.Combine(Bin, "Linux", "libplisp_capi.so");
+			PublicAdditionalLibraries.Add(Lib);
+			RuntimeDependencies.Add(Lib);
+		}
 	}
 }

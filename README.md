@@ -3,7 +3,7 @@
 Clojure-style scripting for Unreal Engine 5, with an nREPL into the running game. Attach a `.plisp` script to
 an actor, press Play, connect Calva or CIDER, and change the game while it runs: no compile, state kept.
 
-**Status: early.** Tested on Unreal Engine 5.8 on macOS. Windows is built but untested (testers welcome). See
+**Status: early.** Tested on Unreal Engine 5.8 on macOS and Windows. See
 [LIMITS.md](LIMITS.md).
 
 ## Try it
@@ -40,11 +40,35 @@ From a clone instead: build the p'lisp library with
 
 1. Select any actor in the level, click **Add**, and pick **p'lisp Script**.
 2. In the Details panel, set **Script** to a `.plisp` file in the project's `Plisp/` folder.
-3. Optional: set **State** to an EDN map, such as `{:radius 300.0}`. `begin-play` gets it as `state`, so each
-   placed actor can have its own values.
+3. The script's exports appear under **Exports** as typed fields: a slider for a number with bounds, a text box,
+   a check box, a vector, an actor or asset picker. Each placed actor has its own values, and `begin-play` gets
+   them in `state`. Edit them while playing (select the actor in the Outliner during Play) and the running script
+   sees the new value at once. Optional: **State** takes an EDN map, such as `{:label "door"}`, for anything else.
 4. Press Play. Script errors show on screen in red and in the Output Log; the actor waits until you save a fix.
 5. Connect Calva to the port in `.nrepl-port` (7888). Each Play starts a fresh p'lisp instance, so reconnect
    after you stop and start Play.
+
+## Exports and signals
+
+```clojure
+(def ^{:export [:double {:min 0 :max 30}]} radius 10.0)  ; a slider from 0 to 30
+(def ^:export lives 3)                                   ; an integer, typed from the default
+(def ^{:export [:enum :red :blue]} team :red)            ; one of the names
+(def ^{:export [:engine/node "Actor"]} target nil)       ; an actor in the level
+
+(ue/defsignal :scored [:points [:int] :by [:engine/node "Actor"]])
+(defn on-begin-overlap [self state other]
+  (ue/emit self :scored (:lives state) other)            ; Blueprint: On p'lisp Signal on the component
+  state)
+```
+
+The value of an export lives in each actor's state under its keyword (`(:radius state)`); the `def` holds the
+default. The editor reads exports from the file without running it, and a saved file updates the fields: values
+you changed stay, the rest follow the new defaults. Schemas: `docs/design/data-schemas.md` in the p'lisp repo.
+In Blueprint, bind **On p'lisp Signal** and read its arguments with the **p'lisp|Signal** functions.
+
+**The editor's own REPL.** With no Play running, connect to port 7889: that instance acts on the level open in
+the editor, for example `(count (ue/find-all "StaticMeshActor"))`. Play has its own instance on 7888.
 
 ## Functions a script can define
 
@@ -84,7 +108,7 @@ Unreal's (`EKeys`), in any case, with or without dashes. `(ue/print ...)` writes
 - `PLisp.PIE.StartStop` (editor automation test): places scripted actors in a new level, then starts and stops
   Play 20 times, checking ticks, overlap and hit events, a script that destroys its own actor, the Details-panel
   state, keys, and that nREPL comes back on the same port. `PLisp.Sample.Scene` plays the demo scene and drops a
-  cube. Run both with no window: `tools/run-editor-tests.sh` (on a Mac, before each release).
+  cube. Run both with no window: `tools/run-editor-tests.sh` on a Mac, `tools\run-editor-tests.ps1` on Windows.
 - CI (Linux, every push) tests the p'lisp half against the real library: `tests/prelude_test.c` and
   `tests/scene_test.c`. Releases (`v*` tags) build the Mac and Windows libraries and attach the demo and plugin
   zips.

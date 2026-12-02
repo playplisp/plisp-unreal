@@ -30,8 +30,11 @@
 (defn begin-play [self state]
   (place-camera)
   (dotimes [i (* columns rows)]
-    (ue/spawn "StaticMeshActor" (grid-position i)
-              {:mesh cube :scale 0.25 :script "Plisp/orbiter.plisp"}))
+    ;; No collision: the orbit sweeps the whole field, so a dropped cube would land on an orbiter instead of
+    ;; falling through to the gate.
+    (-> (ue/spawn "StaticMeshActor" (grid-position i)
+                  {:mesh cube :scale 0.25 :script "Plisp/orbiter.plisp"})
+        (ue/call :set-actor-enable-collision false)))
   (ue/spawn "TriggerBox" [470.0 0.0 120.0]
             {:scale [6.0 9.0 1.0] :script "Plisp/events.plisp" :state {:label "gate"}})
   (ue/spawn "StaticMeshActor" [1000.0 0.0 650.0]

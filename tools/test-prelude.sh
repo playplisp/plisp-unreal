@@ -17,3 +17,6 @@ wait
 cc -O2 -I"$src/plisp-embed/include" "$here/tests/scene_test.c" \
   -L"$src/target/release" -lplisp_capi -lm -Wl,-rpath,"$src/target/release" -o "$out/scene_test"
 "$out/scene_test" "$here"
+cc -O2 -I"$src/plisp-embed/include" "$here/tests/exports_test.c" \
+  -L"$src/target/release" -lplisp_capi -lm -Wl,-rpath,"$src/target/release" -o "$out/exports_test"
+"$out/exports_test" "$here"
