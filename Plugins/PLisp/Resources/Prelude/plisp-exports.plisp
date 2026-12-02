@@ -1,5 +1,4 @@
-;; Exports: the typed per-actor fields a script shows in the Details panel (CADR-0240,
-;; docs/design/data-schemas.md and unreal-scripting.md §6 in the p'lisp repo). The editor reads them from the file
+;; Exports: the typed per-actor fields a script shows in the Details panel (README.md, "Exports and signals"). The editor reads them from the file
 ;; with the reader only and never runs the script, so this file needs no host functions; the game prelude loads it
 ;; too, so the editor and the game read a file the same way.
 ;;
@@ -58,7 +57,7 @@
 (defn- one
   "One top-level form: nil, or {:name :schema :default} or {:name :error}."
   [f]
-  ;; The reader gives (def ^m x v) as (" dynamic" [x [m ...]] (def x v)) (CADR-0166, CADR-0167).
+  ;; The reader gives (def ^m x v) as (" dynamic" [x [m ...]] (def x v)).
   (when (and (seq? f) (symbol? (first f)) (= " dynamic" (name (first f))))
     (let [[_ [sym ms] d] f
           m (meta-map ms)

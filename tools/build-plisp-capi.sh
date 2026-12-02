@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the p'lisp C library (plisp-capi) and put it where the plugin's PLispLib module looks.
-#   PLISP_SRC=<checkout of playplisp/plisp or the calculator repo> tools/build-plisp-capi.sh [mac|win64|linux]
+#   PLISP_SRC=<checkout of playplisp/plisp> tools/build-plisp-capi.sh [mac|win64|linux]
 # mac: a universal (arm64 + x86_64) dylib, on a Mac. win64: cross-built on Linux with cargo-xwin. linux: x86_64, on Linux.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
