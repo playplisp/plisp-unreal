@@ -8,8 +8,12 @@ so the first open compiles the plugin; that takes a few minutes once.
 Download `plisp-unreal-demo-<version>.zip` from the
 [releases page](https://github.com/playplisp/plisp-unreal/releases) and unzip it.
 
-macOS marks files from the internet as quarantined, and it will not load the p'lisp library from a quarantined
-folder. The library is not notarized yet, so clear the mark once, in Terminal:
+**On a Mac, do this before you open the project.** The p'lisp library is not signed by Apple yet. If you skip
+this step, macOS shows a box saying it "can't check libplisp_capi.dylib for malicious software" and offers
+**Move to Trash**. Click **Done** (not Move to Trash), quit Unreal, and do this step. The library is ours, and
+its source is public at https://github.com/playplisp/plisp.
+
+In Terminal, clear the download mark from the unzipped folder once:
 
 ```sh
 xattr -dr com.apple.quarantine ~/Downloads/plisp-unreal-demo-<version>

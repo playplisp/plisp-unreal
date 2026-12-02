@@ -44,5 +44,7 @@ and live tuning, not for thousands of actors each frame. A faster runtime is pla
 - Script signals that Blueprint can bind to, and Blueprint nodes to evaluate p'lisp.
 - A REPL tab inside the editor, and an nREPL for the editor itself without Play.
 - Scripts as Unreal assets, so they cook into packaged games.
-- A notarized Mac library (today a downloaded zip needs `xattr -dr com.apple.quarantine <folder>` once).
+- A notarized Mac library. Today a downloaded zip needs `xattr -dr com.apple.quarantine <folder>` once, or macOS
+  offers to move the library to the Trash. The release workflow signs and notarizes it as soon as the project
+  has an Apple Developer ID.
 - A Fab listing with prebuilt binaries for Blueprint-only projects.

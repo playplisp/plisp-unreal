@@ -125,13 +125,19 @@ void UPlispSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 void UPlispSubsystem::Deinitialize()
 {
 	Flush(); // end-play of actors removed while p'lisp was busy
-	plisp_nrepl_stop(Repl);
+	if (Repl) // the library may not have loaded (a quarantined download): its functions are then null
+	{
+		plisp_nrepl_stop(Repl);
+	}
 	Repl = nullptr;
 	if (bWroteNreplPort) // so an editor never finds a port nobody listens on
 	{
 		IFileManager::Get().Delete(*FPaths::Combine(FPaths::ProjectDir(), TEXT(".nrepl-port")));
 	}
-	plisp_free(P);
+	if (P)
+	{
+		plisp_free(P);
+	}
 	P = nullptr;
 	Objects.Empty();
 	Ids.Empty();
