@@ -130,6 +130,7 @@ private:
 	double NextReport = 0;
 	int32 PendingBench = 0;
 	FString PendingScript = TEXT("Plisp/bench.plisp");
+	double QuitAfter = 0; // -PlispQuitAfter=<s>, counted from the first frame of play
 	double QuitAt = 0;
 	bool bSceneStarted = false;
 	void StartScene();

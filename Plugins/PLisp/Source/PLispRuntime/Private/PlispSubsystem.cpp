@@ -114,11 +114,7 @@ void UPlispSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	FParse::Value(FCommandLine::Get(), TEXT("PlispBench="), PendingBench);
 	FParse::Value(FCommandLine::Get(), TEXT("PlispScript="), PendingScript);
-	double QuitAfter = 0;
-	if (FParse::Value(FCommandLine::Get(), TEXT("PlispQuitAfter="), QuitAfter) && QuitAfter > 0)
-	{
-		QuitAt = FPlatformTime::Seconds() + QuitAfter;
-	}
+	FParse::Value(FCommandLine::Get(), TEXT("PlispQuitAfter="), QuitAfter);
 	if (FParse::Param(FCommandLine::Get(), TEXT("PlispPerActor")))
 	{
 		CVarPlispPerActor->Set(1);
@@ -592,6 +588,10 @@ void UPlispSubsystem::Tick(float DeltaTime)
 	}
 
 	const double Now = FPlatformTime::Seconds();
+	if (bPlaying && QuitAfter > 0 && QuitAt == 0)
+	{
+		QuitAt = Now + QuitAfter; // engine start and map load do not count
+	}
 	if (Now >= NextReloadCheck)
 	{
 		CheckReloads();
@@ -616,6 +616,7 @@ void UPlispSubsystem::Tick(float DeltaTime)
 
 	if (QuitAt > 0 && Now >= QuitAt)
 	{
+		QuitAfter = 0;
 		QuitAt = 0;
 		FPlatformMisc::RequestExit(false);
 	}
