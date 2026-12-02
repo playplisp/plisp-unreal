@@ -3,7 +3,7 @@
 Clojure-style scripting for Unreal Engine 5, with an nREPL into the running game. Attach a `.plisp` script to
 an actor, press Play, connect Calva or CIDER, and change the game while it runs: no compile, state kept.
 
-**Status: early.** Tested on Unreal Engine 5.8 on macOS. Windows is built but untested (testers welcome). See
+**Status: early.** Tested on Unreal Engine 5.8 on macOS and Windows. See
 [LIMITS.md](LIMITS.md).
 
 ## Try it

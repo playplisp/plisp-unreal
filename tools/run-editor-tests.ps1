@@ -1,12 +1,12 @@
 # Build the editor target and run the PLisp automation tests with no window (Windows; UE_ROOT defaults to
-# F:\Epic Games\UE_5.8, then C:\Program Files\Epic Games\UE_5.8).
+# F:\EpicGames\UE_5.8, then C:\Program Files\Epic Games\UE_5.8).
 #   powershell -ExecutionPolicy Bypass -File tools\run-editor-tests.ps1 [-Filter PLisp]
 param([string]$Filter = "PLisp")
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $PSScriptRoot
 $ue = $env:UE_ROOT
 if (-not $ue) {
-  foreach ($c in @("F:\Epic Games\UE_5.8", "C:\Program Files\Epic Games\UE_5.8")) { if (Test-Path $c) { $ue = $c; break } }
+  foreach ($c in @("F:\EpicGames\UE_5.8", "C:\Program Files\Epic Games\UE_5.8")) { if (Test-Path $c) { $ue = $c; break } }
 }
 if (-not $ue) { throw "Set UE_ROOT to the Unreal Engine 5.8 folder" }
 $project = Join-Path $here "PlispTracer.uproject"

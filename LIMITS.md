@@ -8,7 +8,7 @@ p'lisp for Unreal is new. This is what works, what is untested, and what is miss
 |---|---|
 | Unreal Engine 5.8, macOS on Apple silicon | Tested: the editor tests pass (20 Play sessions; scripts, events, keys, nREPL) and the demo runs |
 | Unreal Engine 5.8, macOS on Intel | The library is universal, but nobody has tried it |
-| Windows (Win64) | The library is cross-built on Linux and **untested**. If you try it, please [open an issue](https://github.com/playplisp/plisp-unreal/issues) with what happened, good or bad |
+| Unreal Engine 5.8, Windows (Win64) | Tested: the editor tests pass (20 Play sessions; scripts, events, keys, nREPL), the demo runs standalone, and the editor build has no warnings |
 | Unreal Engine 5.4 to 5.7 | Probably builds (no 5.8-only API on purpose), untested |
 | Linux, Android, iOS, consoles | Not yet |
 | Packaged (cooked) builds | Untested. The library is listed for staging, and scripts under `Plisp/` are not packaged yet |
