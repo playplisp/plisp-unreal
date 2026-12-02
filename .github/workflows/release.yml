@@ -93,6 +93,45 @@ jobs:
             target/x86_64-apple-darwin/release/libplisp_capi.dylib
           install_name_tool -id @rpath/libplisp_capi.dylib ../out/Mac/libplisp_capi.dylib
           lipo -info ../out/Mac/libplisp_capi.dylib
+      # Sign with a Developer ID and notarize, so macOS opens a downloaded copy without a warning. Runs only when
+      # the repository has these secrets (Settings > Secrets and variables > Actions):
+      #   MACOS_CERT_P12      base64 of the "Developer ID Application" certificate and key, as .p12
+      #   MACOS_CERT_PASSWORD the .p12 password
+      #   MACOS_SIGN_IDENTITY "Developer ID Application: <name> (<team id>)"
+      #   NOTARY_KEY_P8       base64 of an App Store Connect API key (.p8) with Developer access
+      #   NOTARY_KEY_ID, NOTARY_ISSUER_ID  that key's id and issuer id
+      # Without them the library ships unsigned and GETTING-STARTED.md tells Mac users how to clear the mark.
+      - name: Sign and notarize the Mac library
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          if [ -z "$MACOS_CERT_P12" ] || [ -z "$NOTARY_KEY_P8" ]; then
+            echo "::warning::No Apple signing secrets: the Mac library ships unsigned."
+            exit 0
+          fi
+          kc="$RUNNER_TEMP/sign.keychain-db"
+          kcpw="$(uuidgen)"
+          security create-keychain -p "$kcpw" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$kcpw" "$kc"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpw" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          codesign --force --timestamp --options runtime --keychain "$kc" -s "$MACOS_SIGN_IDENTITY" out/Mac/libplisp_capi.dylib
+          codesign --verify --strict --verbose=2 out/Mac/libplisp_capi.dylib
+          echo "$NOTARY_KEY_P8" | base64 --decode > "$RUNNER_TEMP/key.p8"
+          ditto -c -k out/Mac "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --key "$RUNNER_TEMP/key.p8" \
+            --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --wait --timeout 30m
+          # A bare library cannot be stapled; macOS looks the ticket up online the first time it loads it.
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/key.p8"
+          security delete-keychain "$kc"
       - uses: actions/upload-artifact@v4
         with:
           name: lib-mac
