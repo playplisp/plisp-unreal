@@ -14,3 +14,6 @@ cd "$out"
   python3 "$here/tools/nrepl-eval.py" '(def radius 450.0)' "$(cat port)" demo.orbiter ) &
 "$out/prelude_test" "$here"
 wait
+cc -O2 -I"$src/plisp-embed/include" "$here/tests/scene_test.c" \
+  -L"$src/target/release" -lplisp_capi -lm -Wl,-rpath,"$src/target/release" -o "$out/scene_test"
+"$out/scene_test" "$here"

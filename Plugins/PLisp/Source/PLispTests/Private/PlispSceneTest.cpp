@@ -96,8 +96,8 @@ private:
 		Sub->Eval(TEXT("(:drops (first (keep (fn [o] (when (= (:ns o) \"demo.scene\") (:state o))) (vals @plisp.unreal.rt/objects))))"), &Drops);
 		Sub->Eval(TEXT("(:overlaps (first (filter #(= \"gate\" (:label %)) (map :state (vals @plisp.unreal.rt/objects)))))"), &Gate);
 		Test->AddInfo(FString::Printf(TEXT("scene: %s scripted actors, %s drops, gate overlaps %s"), *Count, *Drops, *Gate));
-		// The scene itself, 200 orbiters, the gate, and one dropped cube.
-		Test->TestEqual(TEXT("scripted actors"), Count, FString(TEXT("203")));
+		// The scene itself, 200 orbiters, the gate, the spinner, and one dropped cube.
+		Test->TestEqual(TEXT("scripted actors"), Count, FString(TEXT("204")));
 		Test->TestEqual(TEXT("Space dropped one cube"), Drops, FString(TEXT("1")));
 		Test->TestEqual(TEXT("no p'lisp errors"), Sub->ErrorCount, 0);
 		Test->TestTrue(TEXT("a camera is the view target"),

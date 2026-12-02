@@ -1,0 +1,128 @@
+name: release
+# Builds the p'lisp library for Mac and Windows, then attaches two zips to a GitHub release:
+#   plisp-unreal-demo-<version>.zip    the sample project, ready to open and press Play
+#   plisp-unreal-plugin-<version>.zip  Plugins/PLisp, to copy into your own C++ project
+# Runs on a v* tag, or by hand (then it uploads the zips as a workflow artifact only).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  PLISP_REF: de20987f8d8f70a673b2f19dc7887b7c7df917af
+
+jobs:
+  win64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: playplisp/plisp
+          ref: ${{ env.PLISP_REF }}
+          path: plisp
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: plisp
+      - name: Cross-build plisp_capi.dll with cargo-xwin
+        working-directory: plisp
+        run: |
+          cargo install cargo-xwin --locked
+          cargo xwin build --release -p plisp-capi --target x86_64-pc-windows-msvc
+          mkdir -p ../out/Win64
+          cp target/x86_64-pc-windows-msvc/release/plisp_capi.dll target/x86_64-pc-windows-msvc/release/plisp_capi.dll.lib ../out/Win64/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lib-win64
+          path: out
+
+  # Mac runners cost ten times Linux ones; this job runs once per release.
+  mac:
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: playplisp/plisp
+          ref: ${{ env.PLISP_REF }}
+          path: plisp
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Build a universal libplisp_capi.dylib
+        working-directory: plisp
+        run: |
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release -p plisp-capi --target "$t"
+          done
+          mkdir -p ../out/Mac
+          lipo -create -output ../out/Mac/libplisp_capi.dylib \
+            target/aarch64-apple-darwin/release/libplisp_capi.dylib \
+            target/x86_64-apple-darwin/release/libplisp_capi.dylib
+          install_name_tool -id @rpath/libplisp_capi.dylib ../out/Mac/libplisp_capi.dylib
+          lipo -info ../out/Mac/libplisp_capi.dylib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lib-mac
+          path: out
+
+  package:
+    needs: [win64, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: playplisp/plisp
+          ref: ${{ env.PLISP_REF }}
+          path: plisp
+      - uses: actions/download-artifact@v4
+        with:
+          path: libs
+      - name: Assemble the zips
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [ "$GITHUB_REF_TYPE" = tag ] || version="dev-${GITHUB_SHA::7}"
+          python3 tools/third-party-notices.py plisp x86_64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin > THIRD-PARTY-NOTICES.md
+          bin=Plugins/PLisp/Binaries/ThirdParty/PLispLib
+          mkdir -p "$bin"
+          cp -r libs/lib-mac/Mac libs/lib-win64/Win64 "$bin/"
+          cp LICENSE THIRD-PARTY-NOTICES.md Plugins/PLisp/
+          sed -i "s/\"VersionName\": \"[^\"]*\"/\"VersionName\": \"$version\"/" Plugins/PLisp/PLisp.uplugin
+          mkdir -p dist
+          demo="plisp-unreal-demo-$version"
+          mkdir -p "dist/$demo"
+          cp -r PlispTracer.uproject Config Source Plisp Plugins tools README.md GETTING-STARTED.md LIMITS.md \
+            RECORDING.md LICENSE THIRD-PARTY-NOTICES.md "dist/$demo/"
+          (cd dist && zip -qr "$demo.zip" "$demo")
+          (cd Plugins && zip -qr "../dist/plisp-unreal-plugin-$version.zip" PLisp)
+          ls -l dist/*.zip
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zips
+          path: dist/*.zip
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<NOTES
+          p'lisp for Unreal Engine $VERSION.
+
+          - **plisp-unreal-demo-$VERSION.zip**: the sample project. Unzip, open PlispTracer.uproject, press Play. Steps in GETTING-STARTED.md.
+          - **plisp-unreal-plugin-$VERSION.zip**: the plugin, for your own C++ project.
+
+          Tested on Unreal Engine 5.8 on macOS (Apple silicon). The Windows library is cross-built and untested: if you try it, please open an issue with what happened. Known limits are in LIMITS.md.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" dist/*.zip --title "p'lisp for Unreal $VERSION" --notes-file notes.md --prerelease

@@ -790,6 +790,11 @@ PLISP_HOST(Call)
 	if (!O) return PLISP_OK; // a call on a destroyed object does nothing
 	const FString Name = ToName(P, Args[1]);
 	UFunction* F = FindFunctionNamed(O->GetClass(), Name);
+	if (!F && O->IsA<UPlispComponent>() && Cast<UActorComponent>(O)->GetOwner())
+	{
+		O = Cast<UActorComponent>(O)->GetOwner(); // a script's self stands for its actor
+		F = FindFunctionNamed(O->GetClass(), Name);
+	}
 	if (!F) return Fail(P, FString::Printf(TEXT("call: %s has no function %s"), *O->GetClass()->GetName(), *Name));
 	return Invoke(SUB, O, F, Args + 2, N - 2, Out);
 }
@@ -809,6 +814,11 @@ PLISP_HOST(Get)
 	UObject* O = N >= 2 ? ToObject(SUB, Args[0]) : nullptr;
 	if (!O) return PLISP_OK;
 	FProperty* Prop = FindPropertyNamed(O->GetClass(), ToName(P, Args[1]));
+	if (!Prop && O->IsA<UPlispComponent>() && Cast<UActorComponent>(O)->GetOwner())
+	{
+		O = Cast<UActorComponent>(O)->GetOwner();
+		Prop = FindPropertyNamed(O->GetClass(), ToName(P, Args[1]));
+	}
 	if (!Prop) return Fail(P, FString::Printf(TEXT("get: %s has no property %s"), *O->GetClass()->GetName(), *ToName(P, Args[1])));
 	return ToPlispProp(SUB, Prop, Prop->ContainerPtrToValuePtr<void>(O), Out) ? PLISP_OK : Fail(P, TEXT("get: this property type does not cross yet"));
 }
@@ -818,6 +828,11 @@ PLISP_HOST(Set)
 	UObject* O = N >= 3 ? ToObject(SUB, Args[0]) : nullptr;
 	if (!O) return PLISP_OK;
 	FProperty* Prop = FindPropertyNamed(O->GetClass(), ToName(P, Args[1]));
+	if (!Prop && O->IsA<UPlispComponent>() && Cast<UActorComponent>(O)->GetOwner())
+	{
+		O = Cast<UActorComponent>(O)->GetOwner();
+		Prop = FindPropertyNamed(O->GetClass(), ToName(P, Args[1]));
+	}
 	if (!Prop) return Fail(P, FString::Printf(TEXT("set!: %s has no property %s"), *O->GetClass()->GetName(), *ToName(P, Args[1])));
 	FString Err;
 	return FromPlispProp(SUB, Prop, Prop->ContainerPtrToValuePtr<void>(O), Args[2], Err) ? PLISP_OK

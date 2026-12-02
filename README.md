@@ -3,20 +3,20 @@
 Clojure-style scripting for Unreal Engine 5, with an nREPL into the running game. Attach a `.plisp` script to
 an actor, press Play, connect Calva or CIDER, and change the game while it runs: no compile, state kept.
 
-**Status: tracer.** This is the first, throwaway cut that answers the questions in the plan before the real
-plugin is built. It works in C++ projects on macOS and Windows.
+**Status: early.** Tested on Unreal Engine 5.8 on macOS. Windows is built but untested (testers welcome). See
+[LIMITS.md](LIMITS.md).
 
 ## Try it
 
-1. Build the p'lisp library (needs Rust): `PLISP_SRC=<path to a playplisp/plisp checkout> tools/build-plisp-capi.sh mac`
-   (on Windows, `win64`, cross-built on Linux).
-2. Open `PlispTracer.uproject`. Unreal asks to build the modules: say yes.
-3. Press Play. The Output Log shows `nREPL listening on 127.0.0.1:7888`.
-4. In the console (the backtick key), type `plisp.bench 1000`: 1,000 cubes run `Plisp/bench.plisp`, and the
-   log prints the time per frame every 2 seconds.
-5. For the demo, type `plisp.bench 200 Plisp/orbiter.plisp`: 200 cubes orbit.
-6. In VS Code with Calva, open this folder, run "Connect to a running REPL Server" (generic), and pick the port
-   from `.nrepl-port`. Evaluate forms in `Plisp/orbiter.plisp` while the game runs.
+Download the demo from [Releases](https://github.com/playplisp/plisp-unreal/releases), open
+`PlispTracer.uproject`, press Play, and follow [GETTING-STARTED.md](GETTING-STARTED.md): five minutes from unzip
+to changing a running game from VS Code.
+
+From a clone instead: build the p'lisp library with
+`PLISP_SRC=<a playplisp/plisp checkout> tools/build-plisp-capi.sh mac` (needs Rust), then open the project.
+
+**Benchmark:** in the game's console (the backtick key), `plisp.bench 1000` spawns 1,000 cubes running
+`Plisp/bench.plisp` and logs the time per frame. **The GIF:** [RECORDING.md](RECORDING.md).
 
 ## A script
 
@@ -64,14 +64,18 @@ other function with **Call Script** on the component.
 `(ue/key-released? "LeftMouseButton")`, `(ue/key-value "Gamepad_LeftX")`, `(ue/mouse-delta)`. Key names are
 Unreal's (`EKeys`), in any case, with or without dashes. `(ue/print ...)` writes on screen in Play.
 
-## What's in the tracer
+## What's in it
 
 - `UPlispSubsystem`: one p'lisp instance per game instance (a fresh one at each Play), nREPL on 127.0.0.1 only,
   polled once per frame on the game thread, and every script's `tick` in one call per frame.
+- A **Startup Script** (Project Settings > Plugins > p'lisp) runs when play starts and can build the level from
+  code: the demo's `Plisp/scenes/demo.plisp` places everything you see.
 - `UPlispComponent` ("p'lisp Script"): runs one namespace on its actor, with its starting state and events.
 - `plisp.unreal`: `location`, `set-location!`, `add-offset!`, `rotation`, `dt`, `time`, `sin`, `cos`, `log`,
-  `spawn-mesh`, `destroy`, `find-all`, `component`, `print`, the input functions above, and the reflective
-  `call`, `call-static`, `get`, `set!`, which reach anything Blueprint can.
+  `spawn` (any actor class, with `:mesh`, `:scale`, `:rotation`, `:physics`, `:script` and `:state`),
+  `spawn-mesh`, `destroy`, `find-all`, `component`, `player`, `print`, the input functions above, and the
+  reflective `call`, `call-static`, `get`, `set!`, which reach anything Blueprint can. On a script's own `self`
+  they reach its actor.
 - Calls that the engine makes while p'lisp is running (a script destroys an actor, a move starts an overlap) wait
   until p'lisp returns, then run in order.
 - Scripts reload when saved.
@@ -79,6 +83,11 @@ Unreal's (`EKeys`), in any case, with or without dashes. `(ue/print ...)` writes
   (`tools/test-prelude.sh`).
 - `PLisp.PIE.StartStop` (editor automation test): places scripted actors in a new level, then starts and stops
   Play 20 times, checking ticks, overlap and hit events, a script that destroys its own actor, the Details-panel
-  state, keys, and that nREPL comes back on the same port. Run it with no window (`tools/run-editor-tests.sh`).
+  state, keys, and that nREPL comes back on the same port. `PLisp.Sample.Scene` plays the demo scene and drops a
+  cube. Run both with no window: `tools/run-editor-tests.sh` (on a Mac, before each release).
+- CI (Linux, every push) tests the p'lisp half against the real library: `tests/prelude_test.c` and
+  `tests/scene_test.c`. Releases (`v*` tags) build the Mac and Windows libraries and attach the demo and plugin
+  zips.
 
-MIT licence.
+MIT licence. The bundled p'lisp library and its Rust dependencies: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+

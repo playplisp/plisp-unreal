@@ -29,7 +29,12 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogPlisp, Error, TEXT("p'lisp library missing at %s. Run tools/build-plisp-capi.sh."), *Path);
+			UE_LOG(LogPlisp, Error, TEXT("p'lisp library could not load from %s. If the file is missing, run tools/build-plisp-capi.sh."), *Path);
+#if PLATFORM_MAC
+			// A zip downloaded with a browser is quarantined, and macOS will not load an unnotarized library from it.
+			UE_LOG(LogPlisp, Error, TEXT("If this project came from a downloaded zip, clear the quarantine once in Terminal: xattr -dr com.apple.quarantine \"%s\""),
+				*FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
+#endif
 		}
 	}
 

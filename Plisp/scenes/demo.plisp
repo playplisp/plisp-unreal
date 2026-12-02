@@ -1,6 +1,7 @@
 ;; The sample scene. Project Settings > Plugins > p'lisp > Startup Script runs this file when you press Play.
 ;; It builds the whole demo from code: a camera, 200 cubes that orbit (Plisp/orbiter.plisp), and a gate that
-;; counts what passes through it (Plisp/events.plisp). Press Space to drop a cube into the field.
+;; counts what passes through it (Plisp/events.plisp), and a big cube that spins (Plisp/spinner.plisp). Press
+;; Space to drop a cube into the field.
 ;;
 ;; While it runs, connect Calva to the port in .nrepl-port and try the steps in GETTING-STARTED.md.
 (ns demo.scene
@@ -33,6 +34,8 @@
               {:mesh cube :scale 0.25 :script "Plisp/orbiter.plisp"}))
   (ue/spawn "TriggerBox" [470.0 0.0 120.0]
             {:scale [6.0 9.0 1.0] :script "Plisp/events.plisp" :state {:label "gate"}})
+  (ue/spawn "StaticMeshActor" [1000.0 0.0 650.0]
+            {:mesh cube :scale 1.0 :script "Plisp/spinner.plisp"})
   (ue/print "p'lisp demo: press Space to drop a cube")
   (assoc state :drops 0))
 
