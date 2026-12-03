@@ -166,7 +166,7 @@ UObject* ToObject(FPlispHost* Sub, plisp_val V)
 		return nullptr;
 	}
 	plisp_val Id = PLISP_NIL;
-	int64 N = 0;
+	int64_t N = 0; // the C API type: int64 is long long on Linux, int64_t is long
 	if (plisp_get(P, V, Kw(P, "ue/id"), &Id) != PLISP_OK || plisp_to_int(P, Id, &N) != PLISP_OK)
 	{
 		return nullptr;
@@ -377,9 +377,9 @@ static bool FromPlispProp(FPlispHost* Sub, FProperty* Prop, void* Ptr, plisp_val
 	}
 	if (FEnumProperty* E = CastField<FEnumProperty>(Prop))
 	{
-		int64 X = 0;
+		int64_t X = 0;
 		if (plisp_to_int(P, V, &X) != PLISP_OK) { Err = TEXT("an integer (enum value)"); return false; }
-		E->GetUnderlyingProperty()->SetIntPropertyValue(Ptr, X);
+		E->GetUnderlyingProperty()->SetIntPropertyValue(Ptr, static_cast<int64>(X));
 		return true;
 	}
 	if (FNumericProperty* N = CastField<FNumericProperty>(Prop))
@@ -392,9 +392,9 @@ static bool FromPlispProp(FPlispHost* Sub, FProperty* Prop, void* Ptr, plisp_val
 		}
 		else
 		{
-			int64 X = 0;
+			int64_t X = 0;
 			if (plisp_to_int(P, V, &X) != PLISP_OK) { Err = TEXT("an integer"); return false; }
-			N->SetIntPropertyValue(Ptr, X);
+			N->SetIntPropertyValue(Ptr, static_cast<int64>(X));
 		}
 		return true;
 	}
@@ -600,7 +600,7 @@ PLISP_HOST(Component)
 
 static APlayerController* PlayerFor(FPlispHost* Sub, plisp* P, const plisp_val* Args, size_t N, size_t At)
 {
-	int64 Index = 0;
+	int64_t Index = 0;
 	if (N > At)
 	{
 		plisp_to_int(P, Args[At], &Index);
