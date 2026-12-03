@@ -11,6 +11,14 @@
 	"IsBetaVersion": true,
 	"Modules": [
 		{
+			"Name": "PLispLoader",
+			"Type": "Runtime",
+			"LoadingPhase": "PostConfigInit",
+			"PlatformAllowList": [
+				"Linux"
+			]
+		},
+		{
 			"Name": "PLispRuntime",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",

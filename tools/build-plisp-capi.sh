@@ -29,7 +29,9 @@ case "$target" in
        "$src/target/x86_64-pc-windows-msvc/release/plisp_capi.dll.lib" "$out/Win64/"
     ;;
   linux)
-    (cd "$src" && cargo build --release -p plisp-capi --target x86_64-unknown-linux-gnu)
+    # The SONAME lets PLispRuntime's link to libplisp_capi.so resolve to the copy PLispLoader opened (no rpath needed).
+    (cd "$src" && cargo rustc --release -p plisp-capi --target x86_64-unknown-linux-gnu --crate-type cdylib \
+      -- -C link-arg=-Wl,-soname,libplisp_capi.so)
     mkdir -p "$out/Linux"
     cp "$src/target/x86_64-unknown-linux-gnu/release/libplisp_capi.so" "$out/Linux/"
     ;;

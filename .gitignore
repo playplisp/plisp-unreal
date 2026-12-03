@@ -9,3 +9,5 @@ DerivedDataCache/
 Plugins/PLisp/Binaries/*
 !Plugins/PLisp/Binaries/ThirdParty/
 Plugins/PLisp/Intermediate/
+Plugins/PLisp/Source/PLispLib/lib/
+dist/
