@@ -11,7 +11,7 @@ p'lisp for Unreal is new. This is what works, what is untested, and what is miss
 | Unreal Engine 5.8, Windows (Win64) | Tested: the editor tests pass (20 Play sessions; scripts, events, keys, nREPL), the demo runs standalone, and the editor build has no warnings |
 | Prebuilt plugin, Unreal Engine 5.8 (Win64, macOS) | Tested: loads in a Blueprint-only project with no compiler, and the demo scene test passes there. Prebuilt only for 5.8; other versions build from source |
 | Unreal Engine 5.4 to 5.7 | Probably builds (no 5.8-only API on purpose), untested |
-| Linux (x86_64) | Builds into the plugin (`tools/build-plisp-capi.sh linux`), not yet tested in an editor |
+| Unreal Engine 5.8, Linux (x86_64, Fedora) | Tested: the editor tests pass headless (20 Play sessions, the demo scene, exports and signals). Build the library first with `tools/build-plisp-capi.sh linux` (needs Rust); no prebuilt Linux plugin yet |
 | Android, iOS, consoles | Not yet |
 | Packaged (cooked) builds | Tested on macOS (Development): the scripts in `Plisp/` and the prelude ship as loose files, and nREPL runs. Package with `-pak`. Everything in `Plisp/` ships, so keep scratch files elsewhere |
 
