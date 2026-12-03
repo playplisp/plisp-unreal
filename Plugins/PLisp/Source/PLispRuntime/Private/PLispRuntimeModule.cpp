@@ -32,12 +32,14 @@ public:
 		const TCHAR* Plat = nullptr;
 		const TCHAR* File = nullptr;
 #endif
-		// Next to the plugin's modules (PLispLib.Build.cs copies it there), then the checkout's ThirdParty folder,
-		// then next to a packaged game's executable.
+		// Next to the plugin's modules (PLispLib.Build.cs copies it there), then the Fab package's Source/PLispLib/lib
+		// (a precompiled plugin does not get that copy), then the checkout's ThirdParty folder, then next to a packaged
+		// game's executable. Linux opens the same file in PLispLoader first, so this finds the copy already open.
 		FString Path;
 		if (File)
 		{
 			for (const FString& Candidate : {FPaths::Combine(Base, TEXT("Binaries"), Plat, File),
+					FPaths::Combine(Base, TEXT("Source/PLispLib/lib"), Plat, File),
 					FPaths::Combine(Base, TEXT("Binaries/ThirdParty/PLispLib"), Plat, File),
 					FPaths::Combine(FPlatformProcess::GetModulesDirectory(), File)})
 			{
